@@ -170,13 +170,14 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261202f/);
-assert.match(index, /logic\.js\?v=20261202f/);
-assert.match(index, /app\.js\?v=20261202f/);
-assert.match(index, /styles\.css\?v=20261202f/);
+assert.match(index, /config\.js\?v=20261202g/);
+assert.match(index, /logic\.js\?v=20261202g/);
+assert.match(index, /app\.js\?v=20261202g/);
+assert.match(index, /styles\.css\?v=20261202g/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
 assert.match(app, /Already have an account\? Log in/);
+assert.doesNotMatch(app, /Paid hours count once/);
 assert.match(app, /clearInviteFromUrl/);
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.webmanifest"), "utf8"));
 assert.strictEqual(manifest.start_url, "./");

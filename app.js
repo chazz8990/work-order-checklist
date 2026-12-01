@@ -959,11 +959,7 @@
   function historyBlocks() {
     const blocks = [
       el("div", { class: "page-head" }, [
-        el("h1", { text: "Tickets" }),
-        el("p", {
-          class: "lede",
-          text: "Paid hours count once: the RTI week if it is marked RTI, otherwise the week it is completed. Waiting for pickup does not count."
-        })
+        el("h1", { text: "Tickets" })
       ])
     ];
     if (!state.tickets.length) {
