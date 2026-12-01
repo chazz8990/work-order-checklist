@@ -180,13 +180,13 @@ Sign out on a shared computer when the list is done. After the invites migration
 node logic.test.js
 ```
 
-GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201m`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
+GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201n`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
 
 **Menu** in the green bar holds **Invite someone** and **Sign out**. **Home** stays in the bar. Tap outside the menu to close it.
 
 A tire count is the quantity after the labor article number and the two-digit technician number. If that quantity is not there, the name stays **Low profile tires** instead of guessing. A courtesy check stays **Courtesy check** even at 0.1 hours, without the check-this-line warning.
 
-An **Alignment check** at 0.6 hours has **Sold alignment**. That changes the line to **Alignment (sold)** at 1.2 hours and keeps the check mark. **Undo sold** puts the 0.6 check back. The button is also on the add-ticket review list before the ticket is saved.
+An **Alignment check** at 0.6 hours has **Sold alignment**. That changes the line to **Alignment (sold)** at 1.2 hours and keeps the check mark. **Undo sold** puts the 0.6 check back. A lifetime **Alignment recheck** stays 0.8 hours with no Sold button. A full **Alignment** keeps the hours from its article number, normally 1.2, also with no Sold button. The button is also on the add-ticket review list before the ticket is saved.
 
 A finished car can wait for pickup. Those hours are listed under Waiting for pickup and are not in a pay week. **RTI** pays the full hours in the week RTI was marked, and that week wins even if the car is also marked picked up. Before using it, run `supabase/migrations/20261201220000_pause_rti.sql`. It adds `paused_at` and `rti_at` if they are missing.
 
