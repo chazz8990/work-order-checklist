@@ -1867,13 +1867,15 @@
     return button;
   }
 
+  let dragLock = false;
+
   function enableJobDrag(list, selector, onDrop) {
     list.addEventListener("pointerdown", (event) => {
       const handle = event.target.closest ? event.target.closest(".drag-handle") : null;
       if (!handle || !list.contains(handle)) return;
       if (event.button != null && event.button !== 0) return;
       const row = handle.closest(selector);
-      if (!row || state.saving) return;
+      if (!row || state.saving || dragLock) return;
       event.preventDefault();
       event.stopPropagation();
       const pointerId = event.pointerId;
@@ -1884,15 +1886,22 @@
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const boxes = rows.map((item) => item.getBoundingClientRect());
       const gap = boxes.length > 1 ? Math.max(0, boxes[1].top - (boxes[0].top + boxes[0].height)) : 0;
-      const startY = event.clientY;
+      const grabOffsetX = event.clientX - boxes[origin].left;
+      const grabOffsetY = event.clientY - boxes[origin].top;
       const pane = list.closest(".pane");
       const scrollNode = pane && pane.scrollHeight > pane.clientHeight + 4 ? pane : null;
       const startScroll = scrollNode ? scrollNode.scrollTop : window.scrollY;
-      let pointerY = startY;
+      let pointerX = event.clientX;
+      let pointerY = event.clientY;
       let slot = origin;
-      let active = false;
       let closed = false;
       let frame = 0;
+      let dim = null;
+      let floater = null;
+      let card = null;
+      dragLock = true;
+      const previousHtmlOverflow = document.documentElement.style.overflow;
+      const previousBodyOverflow = document.body.style.overflow;
 
       function scrollNow() {
         return scrollNode ? scrollNode.scrollTop : window.scrollY;
@@ -1905,17 +1914,9 @@
         return next;
       }
 
-      function paint() {
+      function placeRows() {
         const scrollDelta = scrollNow() - startScroll;
-        const raise = reduced ? 0 : -6;
-        let shift = (pointerY - startY) + scrollDelta + raise;
-        const layoutTop = boxes[origin].top - scrollDelta;
-        const visualTop = layoutTop + shift;
-        const minTop = 8;
-        const maxTop = window.innerHeight - boxes[origin].height - 8;
-        if (visualTop < minTop) shift += minTop - visualTop;
-        else if (visualTop > maxTop) shift -= visualTop - maxTop;
-        const mid = layoutTop + shift + boxes[origin].height / 2;
+        const mid = pointerY - grabOffsetY + boxes[origin].height / 2;
         let nextSlot = 0;
         rows.forEach((_, index) => {
           if (index === origin) return;
@@ -1931,18 +1932,20 @@
           y += boxes[index].height + gap;
         });
         rows.forEach((item, index) => {
-          if (item === row) {
-            const lift = reduced ? "" : " scale(1.03)";
-            item.style.transform = "translate3d(0," + shift + "px,0)" + lift;
-            return;
-          }
           const delta = tops.get(index) - boxes[index].top;
           item.style.transform = delta ? "translate3d(0," + delta + "px,0)" : "";
         });
       }
 
+      function placeClone() {
+        if (!floater) return;
+        const x = pointerX - grabOffsetX;
+        const y = pointerY - grabOffsetY;
+        floater.style.transform = "translate3d(" + x + "px," + y + "px,0)";
+      }
+
       function tick() {
-        if (!active || closed) return;
+        if (closed) return;
         const edge = 64;
         let velocity = 0;
         if (pointerY < edge) velocity = -Math.max(4, Math.round((edge - pointerY) / 4));
@@ -1951,94 +1954,137 @@
           if (scrollNode) scrollNode.scrollTop += velocity;
           else window.scrollBy(0, velocity);
         }
-        paint();
+        placeRows();
+        placeClone();
         frame = requestAnimationFrame(tick);
       }
 
-      function begin() {
-        if (active || closed) return;
-        active = true;
-        list.classList.add("is-sorting");
-        row.classList.add("is-lifted");
-        if (!reduced && navigator.vibrate) {
-          try { navigator.vibrate(12); } catch (error) { /* haptics are optional */ }
-        }
-        rows.forEach((item) => {
-          if (item === row || reduced) item.style.transition = "none";
-          else item.style.transition = "transform 180ms ease";
-        });
-        frame = requestAnimationFrame(tick);
-      }
-
-      const hold = setTimeout(begin, 180);
-
-      function onMove(ev) {
-        if (closed || ev.pointerId !== pointerId) return;
-        pointerY = ev.clientY;
-        if (!active && Math.abs(pointerY - startY) >= 10) begin();
-        if (active) paint();
-      }
-
-      function clearMotion() {
+      function revealRow() {
+        document.documentElement.style.overflow = previousHtmlOverflow;
+        document.body.style.overflow = previousBodyOverflow;
+        if (dim) dim.remove();
+        if (floater) floater.remove();
+        dim = null;
+        floater = null;
+        card = null;
         list.classList.remove("is-sorting");
-        row.classList.remove("is-lifted");
+        row.classList.remove("is-placeholder");
         rows.forEach((item) => {
           item.style.transform = "";
           item.style.transition = "";
         });
+        dragLock = false;
+      }
+
+      function flyTo(rect, done) {
+        if (reduced || !floater) {
+          done();
+          return;
+        }
+        const motion = "transform 220ms cubic-bezier(0.22, 1.25, 0.36, 1)";
+        floater.style.transition = motion;
+        card.style.transition = motion;
+        floater.getBoundingClientRect();
+        floater.style.transform = "translate3d(" + rect.left + "px," + rect.top + "px,0)";
+        card.style.transform = "scale(1) rotate(0deg)";
+        let finished = false;
+        const finish = (ev) => {
+          if (ev && ev.target !== floater) return;
+          if (finished) return;
+          finished = true;
+          done();
+        };
+        floater.addEventListener("transitionend", finish);
+        setTimeout(finish, 320);
+      }
+
+      function begin() {
+        list.classList.add("is-sorting");
+        const clone = row.cloneNode(true);
+        const from = [...row.querySelectorAll("input, textarea")];
+        [...clone.querySelectorAll("input, textarea")].forEach((input, index) => {
+          const source = from[index];
+          if (!source) return;
+          input.value = source.value;
+          input.checked = source.checked;
+        });
+        row.classList.add("is-placeholder");
+        rows.forEach((item) => {
+          item.style.transition = reduced ? "none" : "transform 180ms ease";
+        });
+        if (!reduced && navigator.vibrate) {
+          try { navigator.vibrate(12); } catch (error) { /* haptics are optional */ }
+        }
+        document.documentElement.style.overflow = "visible";
+        document.body.style.overflow = "visible";
+        dim = document.createElement("div");
+        dim.className = "drag-dim";
+        floater = document.createElement("div");
+        floater.className = "drag-float";
+        floater.inert = true;
+        card = clone;
+        card.classList.add("drag-float-card");
+        floater.append(card);
+        document.body.append(dim, floater);
+        floater.style.width = boxes[origin].width + "px";
+        card.style.transformOrigin = grabOffsetX + "px " + grabOffsetY + "px";
+        floater.style.transform = "translate3d(" + boxes[origin].left + "px," + boxes[origin].top + "px,0)";
+        if (!reduced) {
+          card.style.transform = "scale(1) rotate(0deg)";
+          card.style.transition = "transform 200ms cubic-bezier(0.22, 1.4, 0.36, 1)";
+          requestAnimationFrame(() => {
+            if (closed || !card) return;
+            card.style.transform = "scale(1.08) rotate(1deg)";
+          });
+        }
+        placeRows();
+        frame = requestAnimationFrame(tick);
+      }
+
+      function onMove(ev) {
+        if (closed || ev.pointerId !== pointerId) return;
+        if (ev.cancelable) ev.preventDefault();
+        pointerX = ev.clientX;
+        pointerY = ev.clientY;
+        placeRows();
+        placeClone();
       }
 
       function detach() {
-        clearTimeout(hold);
         cancelAnimationFrame(frame);
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", finish);
         window.removeEventListener("pointercancel", cancel);
       }
 
-      function settle() {
-        const first = row.getBoundingClientRect();
-        clearMotion();
-        const sequence = order();
-        sequence.forEach((index) => list.append(rows[index]));
-        if (slot === origin) return;
-        const last = row.getBoundingClientRect();
-        const dy = first.top - last.top;
-        if (reduced || Math.abs(dy) < 1) {
-          if (typeof onDrop === "function") onDrop();
-          return;
-        }
-        row.style.transition = "none";
-        row.style.transform = "translate3d(0," + dy + "px,0) scale(1.03)";
-        row.getBoundingClientRect();
-        row.style.transition = "transform 180ms ease";
-        row.style.transform = "";
-        let settled = false;
-        const done = () => {
-          if (settled) return;
-          settled = true;
-          row.style.transition = "";
-          if (typeof onDrop === "function") onDrop();
-        };
-        row.addEventListener("transitionend", done, { once: true });
-        setTimeout(done, 240);
-      }
-
       function finish(ev) {
         if (closed || (ev && ev.pointerId !== pointerId)) return;
         closed = true;
         detach();
-        if (!active) return;
-        settle();
+        placeRows();
+        const rect = row.getBoundingClientRect();
+        const sequence = order();
+        const moved = slot !== origin;
+        flyTo(rect, () => {
+          sequence.forEach((index) => list.append(rows[index]));
+          revealRow();
+          if (moved && typeof onDrop === "function") onDrop();
+        });
       }
 
       function cancel(ev) {
         if (closed || (ev && ev.pointerId !== pointerId)) return;
         closed = true;
         detach();
-        clearMotion();
+        const scrollDelta = scrollNow() - startScroll;
+        rows.forEach((item) => { item.style.transform = ""; });
+        flyTo({
+          left: boxes[origin].left,
+          top: boxes[origin].top - scrollDelta
+        }, revealRow);
       }
 
+      begin();
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", finish);
       window.addEventListener("pointercancel", cancel);

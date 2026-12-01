@@ -502,28 +502,56 @@ html[data-screen="rows"] .pane .ticket-summary {
 
 .job:active { transform: scale(0.995); }
 
-.job.is-lifted,
-.edit-job.is-lifted {
-  position: relative;
-  z-index: 6;
-  box-shadow: 0 14px 28px rgba(16, 32, 51, 0.28);
+.job.is-placeholder,
+.edit-job.is-placeholder {
+  background: rgba(255, 255, 255, 0.35);
+  border: 2px dashed rgba(28, 40, 52, 0.38);
+  box-shadow: none;
 }
 
-.job.is-lifted:active,
-.edit-job.is-lifted:active { transform: none; }
+.edit-job.is-placeholder { border-radius: 10px; }
+
+.job.is-placeholder > *,
+.edit-job.is-placeholder > * { visibility: hidden; }
 
 .is-sorting > .job,
-.is-sorting > .edit-job {
-  will-change: transform;
+.is-sorting > .edit-job { will-change: transform; }
+
+.drag-dim {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(16, 32, 51, 0.1);
+  pointer-events: none;
 }
+
+.drag-float {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1001;
+  margin: 0;
+  pointer-events: none;
+}
+
+.drag-float-card {
+  margin: 0;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow:
+    0 2px 6px rgba(16, 32, 51, 0.1),
+    0 16px 32px rgba(16, 32, 51, 0.16),
+    0 36px 64px rgba(16, 32, 51, 0.2);
+}
+
+.drag-float-card.job,
+.drag-float-card.edit-job,
+.drag-float-card.is-checked { background: #fff; }
 
 @media (prefers-reduced-motion: reduce) {
   .is-sorting > .job,
   .is-sorting > .edit-job,
-  .job.is-lifted,
-  .edit-job.is-lifted {
-    transition: none;
-  }
+  .drag-float-card { transition: none; }
 }
 
 .job > .drag-handle,
