@@ -529,6 +529,7 @@
     { name: "Vehicle inspection", phrases: ["vehicle inspection", "inspection", "multi point"] },
     { name: "Courtesy check", phrases: ["courtesy check", "courtesy"] },
     { name: "Battery", phrases: ["battery"] },
+    { name: "Alignment recheck", phrases: ["alignment recheck", "align recheck", "wheel alignment recheck"] },
     { name: "Alignment check", phrases: ["alignment check", "align check", "check alignment", "alignment chk", "align chk"] },
     { name: "Alignment", phrases: ["alignment", "align"] },
     { name: "Wiper blades", phrases: ["wiper"] },
@@ -556,8 +557,23 @@
     return "Tires";
   }
 
+  function alignmentFromTokens(tokens) {
+    const align = tokens.some((token) => {
+      if (token === "align") return true;
+      return editDistance(token, "alignment") <= tokenAllowance("alignment");
+    });
+    if (!align) return null;
+    const recheck = tokens.some((token) => editDistance(token, "recheck") <= 1);
+    if (recheck) return "Alignment recheck";
+    const check = tokens.some((token) => token === "chk" || editDistance(token, "check") <= 1);
+    if (check) return "Alignment check";
+    return "Alignment";
+  }
+
   function normalizeJobName(blockText, fallbackName, laborLine, article) {
     const tokens = foldOcr(blockText).split(" ").filter(Boolean);
+    const alignment = alignmentFromTokens(tokens);
+    if (alignment) return { name: alignment, confident: true };
     let best = null;
     JOB_RULES.forEach((rule) => {
       rule.phrases.forEach((phrase) => {
@@ -583,7 +599,7 @@
     const name = cleanText(job && job.name);
     const tenths = jobTenths(job);
     if (name === ALIGNMENT_SOLD_NAME) return "undo";
-    if (tenths === ALIGNMENT_CHECK_TENTHS && (name === ALIGNMENT_CHECK_NAME || name === "Alignment")) return "sell";
+    if (name === ALIGNMENT_CHECK_NAME && tenths === ALIGNMENT_CHECK_TENTHS) return "sell";
     return "";
   }
 
@@ -607,7 +623,8 @@
     if (/REAR/.test(upper) && /DIFF/.test(upper)) return "Rear diff";
     if (/BRAKE\s*FLUID/.test(upper)) return "Brake fluid exchange";
     if (/INSPECTION/.test(upper)) return "Vehicle inspection";
-    if (/ALIGN/.test(upper) && /\b(?:CHECK|CHK)\b/.test(upper) && !/RECHECK/.test(upper)) return "Alignment check";
+    if (/ALIGN/.test(upper) && /RECHECK/.test(upper)) return "Alignment recheck";
+    if (/ALIGN/.test(upper) && /\b(?:CHECK|CHK)\b/.test(upper)) return "Alignment check";
     if (/COURTESY/.test(upper)) return "Courtesy check";
     if (/ALIGN/.test(upper)) return "Alignment";
     return titleCaseWords(source.replace(/\([^)]*\)/g, " "));
