@@ -161,7 +161,8 @@ assert.match(app, /tesseract\.js@7\.0\.0/);
 assert.match(app, /mod\.default/);
 assert.match(app, /tesseract\.js-core@7\.0\.0/);
 assert.match(app, /accept: "image\/\*"/);
-assert.doesNotMatch(app, /capture:/);
+assert.match(app, /multiple: true/);
+assert.match(app, /capture: "environment"/);
 assert.deepStrictEqual(logic.ocrImageSize(4032, 3024, 2000), { width: 2000, height: 1500 });
 assert.deepStrictEqual(logic.ocrImageSize(800, 600, 2000), { width: 800, height: 600 });
 assert.match(app, /resetPasswordForEmail/);
@@ -169,10 +170,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261202a/);
-assert.match(index, /logic\.js\?v=20261202a/);
-assert.match(index, /app\.js\?v=20261202a/);
-assert.match(index, /styles\.css\?v=20261202a/);
+assert.match(index, /config\.js\?v=20261202b/);
+assert.match(index, /logic\.js\?v=20261202b/);
+assert.match(index, /app\.js\?v=20261202b/);
+assert.match(index, /styles\.css\?v=20261202b/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
 assert.match(app, /Already have an account\? Log in/);
@@ -414,10 +415,19 @@ assert.deepStrictEqual(fluidUpdates[1].fluids, [
 ]);
 const alreadyFilled = existingJobs.map((job) => job.id === "oil" ? { id: job.id, name: job.name, tenths: job.tenths, fluids: fluidUpdates[0].fluids } : job);
 assert.strictEqual(logic.mergeParsedFluids(alreadyFilled, [{ name: "Oil change", tenths: 3, fluids: fluidUpdates[0].fluids }]).length, 0);
+const photoMerge = logic.mergeParsedJobs(existingJobs, [
+  { name: "Oil change", tenths: 3, fluids: [{ name: "0W-20 synthetic", qty: "5", unit: "qt" }] },
+  { name: "Brake fluid exchange", tenths: 7, fluids: [] }
+]);
+assert.deepStrictEqual(photoMerge.fluidUpdates.map((item) => item.id), ["oil"]);
+assert.deepStrictEqual(photoMerge.added.map((item) => item.name), ["Brake fluid exchange"]);
 assert.match(app, /fluids-chevron/);
 assert.match(app, /class: "fluids-label", text: "Fluids"/);
 assert.doesNotMatch(app, /fluidPreview/);
-assert.match(app, /Add the photo again/);
+assert.match(app, /text: "Add photo"/);
+assert.match(app, /Take another page/);
+assert.match(app, /Choose photos/);
+assert.doesNotMatch(app, /Fluids from the photo/);
 assert.match(app, /ticketDraftFromReading/);
 assert.match(app, /upsertJobNameRule/);
 const crosstrekDetails = [
