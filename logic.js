@@ -687,9 +687,9 @@
     return out.join(" ");
   }
 
-  function isVehicleInspectionHeader(header) {
+  function isCompleteInspectionHeader(header) {
     const upper = String(header || "").toUpperCase();
-    return /\bCVI\b/.test(upper) || /VEHICLE\s+INSPECTION/.test(upper);
+    return /\bCVI\b/.test(upper) || /COMPLETE\s+VEHICLE\s+INSPECTION/.test(upper);
   }
 
   function isCarCareHeader(header) {
@@ -733,8 +733,8 @@
   function nameFromHeader(header, flushLines, laborLine, article, rules) {
     const ruled = applyJobNameRule(rules, header, article);
     if (ruled) return { name: ruled, confident: true };
-    if (isCarCareHeader(header)) return { name: "Car care package", confident: true };
-    if (isVehicleInspectionHeader(header)) return { name: "Vehicle inspection", confident: true };
+    if (isCarCareHeader(header)) return { name: "Car care package w/ rotate", confident: true };
+    if (isCompleteInspectionHeader(header)) return { name: "CVI", confident: true };
     const upper = String(header || "").toUpperCase();
     if (/ALIGN/.test(upper)) {
       if (/RECHECK/.test(upper)) return { name: "Alignment recheck", confident: true };

@@ -486,7 +486,7 @@ const lexusText = [
 const lexus = logic.parseWorkOrderText(lexusText);
 assert.strictEqual(lexus.vehicle, "2015 Lexus IS250 Base");
 assert.deepStrictEqual(lexus.jobs.map((job) => [job.name, job.tenths]), [
-  ["Vehicle inspection", 5],
+  ["CVI", 5],
   ["TPMS diagnostics", 5]
 ]);
 const cviSheet = [
@@ -494,7 +494,7 @@ const cviSheet = [
   "STEERING, SUSPENSION, ALIGNMENT SYMPTOMS SHEET",
   "VEHICLE INSPECTION 057028789 1"
 ].join("\n");
-assert.deepStrictEqual(logic.parseWorkOrderText(cviSheet).jobs.map((job) => job.name), ["Vehicle inspection"]);
+assert.deepStrictEqual(logic.parseWorkOrderText(cviSheet).jobs.map((job) => [job.name, job.tenths]), [["CVI", 5]]);
 const carCare = [
   "CAR CARE PACKAGE",
   "  COMPLETE VEHICLE INSPECTION",
@@ -504,7 +504,7 @@ const carCare = [
   "  CAR CARE PACKAGE 057014321 1"
 ].join("\n");
 assert.deepStrictEqual(logic.parseWorkOrderText(carCare).jobs.map((job) => [job.name, job.tenths]), [
-  ["Car care package", 5]
+  ["Car care package w/ rotate", 5]
 ]);
 const carCareThenRotation = [
   "CAR CARE PACKAGE",
@@ -514,7 +514,7 @@ const carCareThenRotation = [
   "  TIRE ROTATION LABOR 087001119"
 ].join("\n");
 assert.deepStrictEqual(logic.parseWorkOrderText(carCareThenRotation).jobs.map((job) => [job.name, job.tenths]), [
-  ["Car care package", 5],
+  ["Car care package w/ rotate", 5],
   ["Tire rotation", 8]
 ]);
 assert.strictEqual(logic.headerKey("COMPLETE VEHICLE INSPECTION"), "complete vehicle inspection");
