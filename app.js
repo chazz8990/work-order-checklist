@@ -1164,7 +1164,7 @@
     return [fluid && fluid.qty, fluid && fluid.unit].filter(Boolean).join(" ");
   }
 
-  function appendFluidRow(list, fluid) {
+  function appendFluidRow(list, fluid, onChange) {
     const name = el("input", {
       class: "fluid-name",
       type: "text",
@@ -1187,6 +1187,7 @@
     remove.addEventListener("click", (event) => {
       stopToggle(event);
       row.remove();
+      if (onChange) onChange();
     });
     [name, amount, remove].forEach((node) => {
       node.addEventListener("click", stopToggle);
@@ -1207,21 +1208,35 @@
     return Logic.cleanFluids(fluids);
   }
 
-  function fluidEditor(fluids) {
+  function fluidEditor(fluids, options) {
     const list = el("div", { class: "fluid-list" });
-    (fluids || []).forEach((fluid) => appendFluidRow(list, fluid));
-    const add = el("button", { type: "button", class: "button-small", text: "Add fluid" });
+    const note = el("p", { class: "fluid-empty", text: "No fluids saved" });
+    function syncNote() {
+      if (!options || !options.emptyNote) {
+        note.hidden = true;
+        note.setAttribute("hidden", "");
+        return;
+      }
+      const empty = list.children.length === 0;
+      note.hidden = !empty;
+      if (empty) note.removeAttribute("hidden");
+      else note.setAttribute("hidden", "");
+    }
+    (fluids || []).forEach((fluid) => appendFluidRow(list, fluid, syncNote));
+    const add = el("button", { type: "button", class: "button-small", text: "+ Add fluid" });
     add.addEventListener("click", (event) => {
       stopToggle(event);
-      appendFluidRow(list, null);
+      appendFluidRow(list, null, syncNote);
+      syncNote();
+      const field = list.querySelector(".fluid-row:last-child .fluid-name");
+      if (field) field.focus();
     });
-    return el("div", { class: "fluid-editor" }, [list, add]);
+    syncNote();
+    return el("div", { class: "fluid-editor" }, [note, list, add]);
   }
 
-  function fluidsDisclosure(ticket, job) {
-    const fluids = job.fluids || [];
-    if (!fluids.length) return null;
-    const editor = fluidEditor(fluids);
+  function fluidsPanel(ticket, job, open) {
+    const editor = fluidEditor(job.fluids || [], { emptyNote: true });
     const save = el("button", { type: "button", class: "button-small", text: "Save fluids" });
     save.addEventListener("click", async (event) => {
       stopToggle(event);
@@ -1239,12 +1254,25 @@
       }
     });
     editor.append(save);
-    const details = el("details", { class: "fluids" }, [
+    const details = el("details", { class: "fluids", open: open }, [
       el("summary", { text: "Fluids" }),
       editor
     ]);
     details.addEventListener("click", stopToggle);
     return details;
+  }
+
+  function fluidsDisclosure(ticket, job) {
+    const fluids = job.fluids || [];
+    if (!fluids.length && !Logic.isFluidService(job.name)) {
+      const link = el("button", { type: "button", class: "fluids-link", text: "+ Fluids" });
+      link.addEventListener("click", (event) => {
+        stopToggle(event);
+        link.replaceWith(fluidsPanel(ticket, job, true));
+      });
+      return link;
+    }
+    return fluidsPanel(ticket, job, false);
   }
 
   function alignmentButton(ticket, job) {
@@ -2031,6 +2059,49 @@
     return tokens;
   }
 
+  function thresholdCanvas(canvas) {
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return;
+    const image = context.getImageData(0, 0, canvas.width, canvas.height);
+    const pixels = image.data;
+    const gray = new Uint8Array(pixels.length / 4);
+    const hist = new Uint32Array(256);
+    for (let i = 0, p = 0; i < pixels.length; i += 4, p += 1) {
+      const value = (pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114) | 0;
+      gray[p] = value;
+      hist[value] += 1;
+    }
+    let sum = 0;
+    for (let i = 0; i < 256; i += 1) sum += i * hist[i];
+    let sumB = 0;
+    let weightB = 0;
+    let max = 0;
+    let cutoff = 160;
+    const total = gray.length;
+    for (let tone = 0; tone < 256; tone += 1) {
+      weightB += hist[tone];
+      if (!weightB) continue;
+      const weightF = total - weightB;
+      if (!weightF) break;
+      sumB += tone * hist[tone];
+      const meanB = sumB / weightB;
+      const meanF = (sum - sumB) / weightF;
+      const between = weightB * weightF * (meanB - meanF) * (meanB - meanF);
+      if (between > max) {
+        max = between;
+        cutoff = tone;
+      }
+    }
+    for (let i = 0, p = 0; i < pixels.length; i += 4, p += 1) {
+      const value = gray[p] > cutoff ? 255 : 0;
+      pixels[i] = value;
+      pixels[i + 1] = value;
+      pixels[i + 2] = value;
+      pixels[i + 3] = 255;
+    }
+    context.putImageData(image, 0, 0);
+  }
+
   async function photoForReader(file) {
     if (typeof createImageBitmap !== "function") return { image: file, release: function () {} };
     let bitmap = null;
@@ -2039,6 +2110,7 @@
     } catch (error) {
       return { image: file, release: function () {} };
     }
+    const canvases = [];
     try {
       const size = Logic.ocrImageSize(bitmap.width, bitmap.height, 2000);
       const canvas = document.createElement("canvas");
@@ -2047,11 +2119,31 @@
       const context = canvas.getContext("2d", { alpha: false });
       if (!context) return { image: file, release: function () {} };
       context.drawImage(bitmap, 0, 0, size.width, size.height);
+      canvases.push(canvas);
+      const crop = Logic.vehicleDetailCrop(bitmap.width, bitmap.height);
+      const vehicleCanvas = document.createElement("canvas");
+      vehicleCanvas.width = Math.max(1, crop.width * crop.scale);
+      vehicleCanvas.height = Math.max(1, crop.height * crop.scale);
+      const vehicleContext = vehicleCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
+      let vehicleImage = null;
+      if (vehicleContext) {
+        vehicleContext.drawImage(
+          bitmap,
+          crop.x, crop.y, crop.width, crop.height,
+          0, 0, vehicleCanvas.width, vehicleCanvas.height
+        );
+        thresholdCanvas(vehicleCanvas);
+        vehicleImage = vehicleCanvas;
+        canvases.push(vehicleCanvas);
+      }
       return {
         image: canvas,
+        vehicleImage: vehicleImage,
         release: function () {
-          canvas.width = 0;
-          canvas.height = 0;
+          canvases.forEach((item) => {
+            item.width = 0;
+            item.height = 0;
+          });
         }
       };
     } finally {
@@ -2082,7 +2174,17 @@
         try {
           const result = await worker.recognize(prepared.image, {}, { blocks: true });
           data = result && result.data;
-          parts.push(Logic.parseWorkOrderText(data ? data.text : "", { tokens: tokensFromOcr(data) }));
+          const parsed = Logic.parseWorkOrderText(data ? data.text : "", { tokens: tokensFromOcr(data) });
+          if (index === 0 && prepared.vehicleImage) {
+            const vehicleResult = await worker.recognize(prepared.vehicleImage, {}, { blocks: true });
+            const vehicleText = vehicleResult && vehicleResult.data ? vehicleResult.data.text : "";
+            const details = Logic.parseVehicleDetails(vehicleText || "");
+            if (details.vehicle && (details.confident || !parsed.vehicleConfident)) {
+              parsed.vehicle = details.vehicle;
+              parsed.vehicleConfident = details.confident;
+            }
+          }
+          parts.push(parsed);
         } finally {
           prepared.release();
           data = null;
@@ -2282,7 +2384,18 @@
     ]);
 
     function fillFromPhoto(parsed) {
-      if (parsed.vehicle) vehicleInput.value = parsed.vehicle;
+      vehicleInput.classList.remove("is-uncertain");
+      const vehicleField = vehicleInput.closest(".field");
+      if (vehicleField) {
+        vehicleField.querySelectorAll(".uncertain-note").forEach((note) => note.remove());
+      }
+      if (parsed.vehicle) {
+        vehicleInput.value = parsed.vehicle;
+        if (parsed.vehicleConfident === false && vehicleField) {
+          vehicleInput.classList.add("is-uncertain");
+          vehicleField.append(el("p", { class: "uncertain-note", text: "Check vehicle" }));
+        }
+      }
       if (parsed.date) {
         dateInput.value = parsed.date;
         dateInput.dispatchEvent(new Event("change"));

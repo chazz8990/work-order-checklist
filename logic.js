@@ -570,7 +570,39 @@
     return "Alignment";
   }
 
-  function normalizeJobName(blockText, fallbackName, laborLine, article) {
+  function mentionsWord(tokens, word) {
+    return phraseInTokens(tokens, word);
+  }
+
+  function isTireInstall(tokens) {
+    return mentionsWord(tokens, "mount")
+      || mentionsWord(tokens, "install")
+      || mentionsWord(tokens, "installation")
+      || mentionsWord(tokens, "package")
+      || phraseInTokens(tokens, "low profile")
+      || phraseInTokens(tokens, "low pro");
+  }
+
+  // The bold header names the job. Rotation wins over a tire install.
+  // Balance on the header or any line under it changes the rotation name.
+  function tireServiceName(headerText, blockText) {
+    const headerTokens = foldOcr(headerText).split(" ").filter(Boolean);
+    const blockTokens = foldOcr(blockText).split(" ").filter(Boolean);
+    const rotation = mentionsWord(headerTokens, "rotation") || mentionsWord(blockTokens, "rotation");
+    const balance = mentionsWord(headerTokens, "balance") || mentionsWord(blockTokens, "balance");
+    if (rotation && balance) return "Tire rotation w/ balance";
+    if (rotation) return "Tire rotation";
+    if (balance && !isTireInstall(headerTokens) && !isTireInstall(blockTokens)) return "Tire balance";
+    return "";
+  }
+
+  function normalizeJobName(blockText, fallbackName, laborLine, article, headerText) {
+    const lineTokens = foldOcr(laborLine).split(" ").filter(Boolean);
+    if (phraseInTokens(lineTokens, "courtesy")) {
+      return { name: "Courtesy check", confident: true };
+    }
+    const tireName = tireServiceName(headerText || "", blockText);
+    if (tireName) return { name: tireName, confident: true };
     const tokens = foldOcr(blockText).split(" ").filter(Boolean);
     const alignment = alignmentFromTokens(tokens);
     if (alignment) return { name: alignment, confident: true };
@@ -651,7 +683,7 @@
     if (/\b\d{3}[-.)\s]\d{3}\b/.test(line)) return false;
     const upper = line.toUpperCase();
     if (/^(QTY|QUANTITY|PRICE|AMOUNT|TOTAL|SUBTOTAL|TAX|LABOR|PART|PARTS|DESCRIPTION|PAGE|PHONE|DATE)\b/.test(upper)) return false;
-    if (/OIL\s*CHANGE|SPARK\s*PLUG|COOLANT|CVT|TRANSMISSION|DIFF|BRAKE\s*FLUID|INSPECTION|TIRE\s*ROTATION|BATTERY|TIRE\s*PRESSURE|ALIGNMENT/.test(upper)) {
+    if (/OIL\s*CHANGE|SPARK\s*PLUG|COOLANT|CVT|TRANSMISSION|DIFF|BRAKE\s*FLUID|INSPECTION|TIRE\s*ROTATION|TIRE\s*BALANCE|BALANCE\s*RECHECK|COURTESY|BATTERY|TIRE\s*PRESSURE|ALIGNMENT/.test(upper)) {
       return true;
     }
     const words = line.replace(/\([^)]*\)/g, " ").trim().split(/\s+/).filter(Boolean);
@@ -664,6 +696,201 @@
     const match = line.match(/\b((?:19|20)\d{2})\s+([A-Za-z][A-Za-z.+-]*(?:\s+[A-Za-z][A-Za-z.+-]*){1,6})\b/);
     if (!match || /\d/.test(match[2])) return "";
     return match[1] + " " + titleCaseWords(match[2]);
+  }
+
+  const VEHICLE_MAKES = [
+    { name: "Land Rover", aliases: ["land rover"] },
+    { name: "Chevrolet", aliases: ["chevrolet", "chevy"] },
+    { name: "Mercedes", aliases: ["mercedes", "mercedes benz"] },
+    { name: "VW", aliases: ["vw", "volkswagen"] },
+    { name: "Subaru", aliases: ["subaru"] },
+    { name: "Toyota", aliases: ["toyota"] },
+    { name: "Honda", aliases: ["honda"] },
+    { name: "Ford", aliases: ["ford"] },
+    { name: "GMC", aliases: ["gmc"] },
+    { name: "Nissan", aliases: ["nissan"] },
+    { name: "Hyundai", aliases: ["hyundai"] },
+    { name: "Kia", aliases: ["kia"] },
+    { name: "Mitsubishi", aliases: ["mitsubishi"] },
+    { name: "Mazda", aliases: ["mazda"] },
+    { name: "Jeep", aliases: ["jeep"] },
+    { name: "Dodge", aliases: ["dodge"] },
+    { name: "Ram", aliases: ["ram"] },
+    { name: "Chrysler", aliases: ["chrysler"] },
+    { name: "BMW", aliases: ["bmw"] },
+    { name: "Audi", aliases: ["audi"] },
+    { name: "Lexus", aliases: ["lexus"] },
+    { name: "Acura", aliases: ["acura"] },
+    { name: "Infiniti", aliases: ["infiniti"] },
+    { name: "Buick", aliases: ["buick"] },
+    { name: "Cadillac", aliases: ["cadillac"] },
+    { name: "Lincoln", aliases: ["lincoln"] },
+    { name: "Tesla", aliases: ["tesla"] },
+    { name: "Volvo", aliases: ["volvo"] },
+    { name: "Mini", aliases: ["mini"] },
+    { name: "Porsche", aliases: ["porsche"] }
+  ];
+
+  const MODEL_UPPER = {
+    gt: "GT", gti: "GTI", gts: "GTS", awd: "AWD", fwd: "FWD", rwd: "RWD",
+    "4wd": "4WD", se: "SE", le: "LE", lx: "LX", ex: "EX", si: "SI", st: "ST",
+    rs: "RS", srt: "SRT", rt: "RT", xle: "XLE", ltz: "LTZ"
+  };
+
+  function repairYearToken(token) {
+    const digits = String(token || "")
+      .replace(/[Oo]/g, "0")
+      .replace(/[Iil|]/g, "1")
+      .replace(/[Ss]/g, "5")
+      .replace(/[Zz]/g, "2")
+      .replace(/\D/g, "");
+    if (/^(?:19|20)\d{2}$/.test(digits)) return digits;
+    return "";
+  }
+
+  function takeYear(tokens) {
+    const limit = Math.min(tokens.length, 6);
+    for (let i = 0; i < limit; i += 1) {
+      const single = repairYearToken(tokens[i]);
+      if (single) return { year: single, rest: tokens.slice(i + 1) };
+      if (i + 1 < tokens.length && String(tokens[i]).length <= 2 && String(tokens[i + 1]).length <= 2) {
+        const joined = repairYearToken(String(tokens[i]) + String(tokens[i + 1]));
+        if (joined) return { year: joined, rest: tokens.slice(i + 2) };
+      }
+    }
+    return { year: "", rest: tokens };
+  }
+
+  function matchMake(words) {
+    const folded = words.map((word) => foldToken(word));
+    for (let i = 0; i < folded.length; i += 1) {
+      for (let m = 0; m < VEHICLE_MAKES.length; m += 1) {
+        const make = VEHICLE_MAKES[m];
+        for (let a = 0; a < make.aliases.length; a += 1) {
+          const aliasTokens = foldOcr(make.aliases[a]).split(" ").filter(Boolean);
+          if (!aliasTokens.length || i + aliasTokens.length > folded.length) continue;
+          let ok = true;
+          for (let k = 0; k < aliasTokens.length; k += 1) {
+            if (editDistance(folded[i + k], aliasTokens[k]) > tokenAllowance(aliasTokens[k])) {
+              ok = false;
+              break;
+            }
+          }
+          if (ok) return { name: make.name, index: i, used: aliasTokens.length };
+        }
+      }
+    }
+    return null;
+  }
+
+  function titleModel(word) {
+    const key = String(word || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!key || !/[a-z]/.test(key)) return "";
+    if (MODEL_UPPER[key]) return MODEL_UPPER[key];
+    return key.charAt(0).toUpperCase() + key.slice(1);
+  }
+
+  function isVehicleDetailsLabel(line) {
+    const compact = foldOcr(line).replace(/[^a-z]/g, "");
+    const target = "vehicledetails";
+    if (!compact) return false;
+    if (compact.includes(target)) return true;
+    if (Math.abs(compact.length - target.length) > 3) return false;
+    return editDistance(compact, target) <= 2;
+  }
+
+  function isVehicleStop(line) {
+    const upper = String(line || "").toUpperCase();
+    if (/\bVIN\b/.test(upper)) return true;
+    if (/\bLIC\b|\bLICENSE\b|\bPLATE\b/.test(upper)) return true;
+    if (/\bMILEAGE\b|\bODOMETER\b|\bMILES\b/.test(upper)) return true;
+    if (/\b\d(?:\.\d+)?\s*L\b/.test(upper)) return true;
+    if (/\b(?:GAS|DIESEL|HYBRID)\b/.test(upper) && /\b(?:ENGINE|FI|V\d|I\d)\b/.test(upper)) return true;
+    return false;
+  }
+
+  function isJobHeaderLine(line) {
+    return /OIL|SPARK|COOLANT|CVT|TRANSMISSION|DIFF|BRAKE|INSPECTION|TIRE|BATTERY|ALIGNMENT|WIPER|FILTER|COURTESY|ROTATION|BALANCE|FLUSH/i.test(line);
+  }
+
+  function vehicleRemainder(line) {
+    const compact = foldOcr(line).replace(/[^a-z]/g, "");
+    const target = "vehicledetails";
+    if (Math.abs(compact.length - target.length) <= 3 && editDistance(compact, target) <= 2) return "";
+    const match = String(line || "").match(/detai\w*\s*:?\s*(.*)$/i);
+    return match ? cleanText(match[1]) : "";
+  }
+
+  function vehicleFromDetailText(text) {
+    const raw = String(text || "").replace(/[,:#]/g, " ").split(/\s+/).filter(Boolean);
+    const tokens = [];
+    for (let i = 0; i < raw.length; i += 1) {
+      if (isVehicleStop(raw[i])) break;
+      if (/^(?:vin|lic|license|plate|mileage|odometer)$/i.test(raw[i])) break;
+      if (/^\d{5,}$/.test(raw[i])) break;
+      tokens.push(raw[i]);
+    }
+    const taken = takeYear(tokens);
+    if (!taken.year) return { vehicle: "", confident: false };
+    const make = matchMake(taken.rest);
+    let modelWords = taken.rest;
+    let makeName = "";
+    if (make) {
+      makeName = make.name;
+      modelWords = taken.rest.slice(make.index + make.used);
+    }
+    const model = modelWords.map(titleModel).filter(Boolean).join(" ");
+    if (!makeName && model.replace(/[^A-Za-z]/g, "").length < 3) {
+      return { vehicle: "", confident: false };
+    }
+    const vehicle = [taken.year, makeName, model].filter(Boolean).join(" ");
+    if (/\b(?:vin|lic|plate|mileage)\b/i.test(vehicle)) return { vehicle: "", confident: false };
+    return { vehicle: vehicle, confident: Boolean(makeName) };
+  }
+
+  function parseVehicleDetails(text) {
+    const lines = String(text || "").replace(/\r/g, "").split("\n").map((line) => line.trim()).filter(Boolean);
+    let start = -1;
+    for (let i = 0; i < lines.length; i += 1) {
+      if (isVehicleDetailsLabel(lines[i])) {
+        start = i;
+        break;
+      }
+    }
+    if (start < 0) return { vehicle: "", confident: false };
+    const collected = [];
+    const inline = vehicleRemainder(lines[start]);
+    if (inline && !isVehicleStop(inline) && !isJobHeaderLine(inline)) collected.push(inline);
+    for (let i = start + 1; i < lines.length && collected.length < 3; i += 1) {
+      if (isVehicleStop(lines[i]) || isJobHeaderLine(lines[i])) break;
+      collected.push(lines[i]);
+    }
+    return vehicleFromDetailText(collected.join(" "));
+  }
+
+  function vehicleDetailCrop(width, height) {
+    const w = Math.max(1, Math.round(Number(width) || 0));
+    const h = Math.max(1, Math.round(Number(height) || 0));
+    const cropWidth = Math.max(1, Math.round(w * 0.5));
+    const cropHeight = Math.max(1, Math.round(h * 0.25));
+    return {
+      x: Math.max(0, w - cropWidth),
+      y: 0,
+      width: cropWidth,
+      height: cropHeight,
+      scale: 2
+    };
+  }
+
+  function isFluidService(name) {
+    const text = " " + foldOcr(name) + " ";
+    if (!text.trim()) return false;
+    const phrases = [
+      "oil change", " lof ", " oil ", "coolant", "antifreeze", "cvt", "transmission",
+      "transfer case", "brake fluid", "power steering", "front diff", "rear diff",
+      "front differential", "rear differential", "diff service", "differential"
+    ];
+    return phrases.some((phrase) => text.includes(phrase));
   }
 
   function labeledDate(line) {
@@ -894,7 +1121,7 @@
         if (!partsForNextJob) addFluids(openJob, partLines);
         let first = null;
         labor.forEach((item) => {
-          const named = normalizeJobName(block.concat(line).join(" "), friendlyJobName(heading, line), line, item.digits);
+          const named = normalizeJobName(block.concat(line).join(" "), friendlyJobName(heading, line), line, item.digits, heading);
           if (!named.name) return;
           const confidence = confidenceForDigits(tokens, item.digits);
           const courtesy = named.name === "Courtesy check";
@@ -933,10 +1160,21 @@
       partLines.push(line);
     });
     if (!partsForNextJob) addFluids(openJob, partLines);
+    const details = parseVehicleDetails(text);
+    let vehicleConfident = false;
+    if (details.vehicle) {
+      vehicle = details.vehicle;
+      vehicleConfident = details.confident;
+    } else if (vehicle && !(/\b(?:19|20)\d{2}\b/.test(vehicle) && /[A-Za-z]{2,}/.test(vehicle))) {
+      vehicle = "";
+    } else if (vehicle) {
+      vehicleConfident = true;
+    }
     if (!vehicle && year && make && model) {
       vehicle = year + " " + titleCaseWords(make + " " + model);
+      vehicleConfident = true;
     }
-    return { vehicle, date, jobs };
+    return { vehicle, vehicleConfident, date, jobs };
   }
 
   function ocrImageSize(width, height, maxEdge) {
@@ -954,14 +1192,18 @@
 
   function mergeWorkOrders(parts) {
     let vehicle = "";
+    let vehicleConfident = false;
     let date = null;
     const jobs = [];
     (parts || []).forEach((part) => {
-      if (!vehicle && part.vehicle) vehicle = part.vehicle;
-      if (!date && part.date) date = part.date;
-      (part.jobs || []).forEach((job) => jobs.push(job));
+      if (part && part.vehicle && (!vehicle || (part.vehicleConfident && !vehicleConfident))) {
+        vehicle = part.vehicle;
+        vehicleConfident = Boolean(part.vehicleConfident);
+      }
+      if (!date && part && part.date) date = part.date;
+      ((part && part.jobs) || []).forEach((job) => jobs.push(job));
     });
-    return { vehicle, date, jobs };
+    return { vehicle, vehicleConfident, date, jobs };
   }
 
   return {
@@ -1013,6 +1255,9 @@
     parseFluidAmount,
     cleanFluids,
     formatFluid,
+    isFluidService,
+    parseVehicleDetails,
+    vehicleDetailCrop,
     positionWrites,
     isMissingFluidsColumn,
     normalizeJobName,

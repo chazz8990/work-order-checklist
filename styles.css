@@ -548,7 +548,31 @@ html[data-screen="rows"] .pane .ticket-summary {
 
 .job-tools { grid-column: 1 / -1; }
 
-.fluids { grid-column: 1 / -1; }
+.fluids,
+.fluids-link { grid-column: 1 / -1; }
+
+.fluids-link {
+  justify-self: start;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--green);
+  font-weight: 800;
+  font-size: 0.95rem;
+  text-decoration: underline;
+}
+
+.fluid-empty {
+  margin: 0.15rem 0 0.45rem;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+input.is-uncertain {
+  border-color: #8a5a00;
+  background: #fff6df;
+}
 
 .fluids summary {
   display: flex;
