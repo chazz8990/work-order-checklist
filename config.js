@@ -1,8 +1,6 @@
 // Supabase project URL and anon public key.
 // Project Settings → API. Use the anon key, never the service_role key.
-// Leave the placeholders in place until the project exists. The page
-// explains that it is not configured, and the README lists the setup steps.
 window.WORK_ORDER_CONFIG = {
-  SUPABASE_URL: "YOUR_SUPABASE_URL",
-  SUPABASE_ANON_KEY: "YOUR_SUPABASE_ANON_KEY"
+  SUPABASE_URL: "https://bgkqbktpnrfndtshfhbk.supabase.co",
+  SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJna3Fia3RwbnJmbmR0c2hmaGJrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxNDE4MjIsImV4cCI6MjExMTcxNzgyMn0.KADF-cPkV8hgPGruzhuBKdzCrv1CWF_NtU-jhhhSjM8"
 };
