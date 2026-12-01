@@ -701,6 +701,123 @@
     return null;
   }
 
+  function normalizeFluidUnit(unit) {
+    const value = String(unit || "").toLowerCase();
+    if (/^qts?$|^quarts?$/.test(value)) return "qt";
+    if (/^gals?$|^gallons?$/.test(value)) return "gal";
+    if (value === "ml") return "ml";
+    if (value === "oz") return "oz";
+    if (value === "l" || /^liters?$/.test(value)) return "L";
+    return "";
+  }
+
+  function fluidViscosity(line) {
+    const match = String(line || "").match(/\b(\d{1,2})\s*W\s*-?\s*(\d{2,3})\b/i);
+    if (!match) return "";
+    return match[1] + "W-" + match[2];
+  }
+
+  function fluidAmount(line) {
+    const source = String(line || "");
+    const unitRe = /(\d+(?:\.\d+)?)\s*(qt|qts|quart|quarts|gal|gals|gallon|gallons|ml|oz|liter|liters)\b/ig;
+    let match;
+    while ((match = unitRe.exec(source))) {
+      const before = source.slice(Math.max(0, match.index - 4), match.index);
+      if (/w-?\s*$/i.test(before)) continue;
+      return { qty: match[1], unit: normalizeFluidUnit(match[2]) };
+    }
+    const column = source.match(/\b\d{6,9}\s+\d{2}\s+(\d+(?:\.\d+)?)(?!\d)\s*(qt|qts|quart|quarts|gal|gals|gallon|gallons|ml|oz|liter|liters)?\b/i);
+    if (!column) return null;
+    return { qty: column[1], unit: normalizeFluidUnit(column[2] || "") };
+  }
+
+  function parseFluidLine(line) {
+    const raw = cleanText(line);
+    if (!raw || raw.length > 160) return null;
+    if (/\$/.test(raw)) {
+      // Prices are ignored. A fluid can still be read from the rest of the line.
+    }
+    if (/\bfilters?\b/i.test(raw)) return null;
+    if (/\b(wipers?|washers?|plugs?|gaskets?|bolts?|hoses?|clamps?|tires?|batter(?:y|ies)|pads?|rotors?|blades?)\b/i.test(raw)) return null;
+    const viscosity = fluidViscosity(raw);
+    const dot = raw.match(/\bDOT\s*([34])\s*(?:\/\s*([34]))?\b/i);
+    const gearViscosity = viscosity && Number(viscosity.split("W")[0]) >= 70;
+    const coolant = /\b(coolant|antifreeze)\b/i.test(raw);
+    const cvt = /\bcvt\b/i.test(raw) || (/\btransmission\b/i.test(raw) && /\bfluid\b/i.test(raw));
+    const brake = (/\bbrake\b/i.test(raw) && /\bfluid\b/i.test(raw)) || Boolean(dot);
+    const gear = /\bgear\b/i.test(raw) || (gearViscosity && /\b(oil|diff|fluid)\b/i.test(raw));
+    const oil = /\boil\b/i.test(raw) && !gear && !brake;
+    if (!viscosity && !dot && !coolant && !cvt && !brake && !gear && !oil) return null;
+    const amount = fluidAmount(raw);
+    if (!amount || !amount.qty) return null;
+    let name = "";
+    if (brake) {
+      if (dot && dot[2]) name = "DOT " + dot[1] + "/" + dot[2] + " brake fluid";
+      else if (dot) name = "DOT " + dot[1] + " brake fluid";
+      else name = "Brake fluid";
+    } else if (cvt) {
+      name = "CVT fluid";
+    } else if (coolant) {
+      name = "Coolant";
+    } else if (gear) {
+      name = viscosity ? viscosity + " gear oil" : "Gear oil";
+    } else if (viscosity && (oil || /synthetic/i.test(raw))) {
+      name = /synthetic/i.test(raw) ? viscosity + " synthetic" : viscosity + " oil";
+    } else if (oil) {
+      name = "Oil";
+    } else {
+      return null;
+    }
+    if (/\$|article|vin|phone/i.test(name)) return null;
+    return { name: name, qty: String(amount.qty), unit: amount.unit || "" };
+  }
+
+  function fluidsFromLines(lines) {
+    const fluids = [];
+    (lines || []).forEach((line) => {
+      const fluid = parseFluidLine(line);
+      if (!fluid) return;
+      const key = fluid.name + "|" + fluid.qty + "|" + fluid.unit;
+      if (fluids.some((item) => item.name + "|" + item.qty + "|" + item.unit === key)) return;
+      fluids.push(fluid);
+    });
+    return fluids;
+  }
+
+  function parseFluidAmount(text) {
+    const match = cleanText(text).match(/^(\d+(?:\.\d+)?)\s*([a-zA-Z]+)?$/);
+    if (!match) return null;
+    const unit = match[2] ? normalizeFluidUnit(match[2]) : "";
+    if (match[2] && !unit) return null;
+    return { qty: match[1], unit: unit };
+  }
+
+  function cleanFluids(value) {
+    if (!Array.isArray(value)) return [];
+    const fluids = [];
+    value.forEach((item) => {
+      if (!item || typeof item !== "object") return;
+      const name = cleanText(item.name);
+      const qty = String(item.qty == null ? "" : item.qty).trim();
+      const unit = normalizeFluidUnit(item.unit);
+      if (!name || name.length > 80 || /\$/.test(name) || /\d{6,}/.test(name)) return;
+      if (!/^\d+(?:\.\d+)?$/.test(qty)) return;
+      fluids.push({ name: name, qty: qty, unit: unit });
+    });
+    return fluids.slice(0, 8);
+  }
+
+  function formatFluid(fluid) {
+    if (!fluid || !fluid.name) return "";
+    const amount = [fluid.qty, fluid.unit].filter(Boolean).join(" ");
+    return amount ? fluid.name + ": " + amount : fluid.name;
+  }
+
+  function isMissingFluidsColumn(message) {
+    const text = String(message || "");
+    return /fluids/i.test(text) && /column|schema|does not exist/i.test(text);
+  }
+
   function parseWorkOrderText(text, options) {
     const tokens = (options && options.tokens) || [];
     const lines = String(text || "").replace(/\r/g, "").split("\n");
@@ -712,6 +829,15 @@
     let model = "";
     let date = null;
     const jobs = [];
+    let openJob = null;
+    let partLines = [];
+    let partsForNextJob = false;
+    function addFluids(target, linesToRead) {
+      if (!target) return;
+      const found = fluidsFromLines(linesToRead);
+      if (!found.length) return;
+      target.fluids = (target.fluids || []).concat(found);
+    }
     lines.forEach((raw) => {
       const line = raw.trim();
       if (!line) return;
@@ -732,31 +858,49 @@
       if (inlineVehicle && !vehicle) vehicle = inlineVehicle;
       const labor = laborNumbersFromLine(line);
       if (labor.length) {
+        const before = partsForNextJob ? partLines : [];
+        if (!partsForNextJob) addFluids(openJob, partLines);
+        let first = null;
         labor.forEach((item) => {
           const named = normalizeJobName(block.concat(line).join(" "), friendlyJobName(heading, line), line, item.digits);
           if (!named.name) return;
           const confidence = confidenceForDigits(tokens, item.digits);
           const courtesy = named.name === "Courtesy check";
-          jobs.push({
+          const job = {
             name: named.name,
             tenths: item.tenths,
+            fluids: [],
             lowConfidence: !named.confident || (item.tenths === 1 && !courtesy) || (confidence != null && confidence < LOW_CONFIDENCE)
-          });
+          };
+          jobs.push(job);
+          if (!first) first = job;
         });
+        if (first) {
+          first.fluids = fluidsFromLines(before);
+          openJob = first;
+        }
+        partLines = [];
+        partsForNextJob = false;
         return;
       }
       if (isSectionHeading(line)) {
-        const strong = /OIL\s*CHANGE|SPARK|COOLANT|CVT|TRANSMISSION|DIFF|BRAKE|INSPECTION|TIRE|BATTERY|ALIGNMENT|WIPER|FILTER/.test(line.toUpperCase());
+        const strong = /OIL\s*CHANGE|SPARK|COOLANT|CVT|TRANSMISSION|DIFF|BRAKE|INSPECTION|TIRE|BATTERY|ALIGNMENT|WIPER|FILTER|COURTESY/.test(line.toUpperCase());
         if (strong || block.length === 0) {
+          if (!partsForNextJob) addFluids(openJob, partLines);
           heading = line;
           block = [line];
+          partLines = [];
+          partsForNextJob = true;
         } else {
           block.push(line);
+          partLines.push(line);
         }
         return;
       }
       block.push(line);
+      partLines.push(line);
     });
+    if (!partsForNextJob) addFluids(openJob, partLines);
     if (!vehicle && year && make && model) {
       vehicle = year + " " + titleCaseWords(make + " " + model);
     }
@@ -833,6 +977,11 @@
     inviteLink,
     inviteScreen,
     parseWorkOrderText,
+    parseFluidLine,
+    parseFluidAmount,
+    cleanFluids,
+    formatFluid,
+    isMissingFluidsColumn,
     normalizeJobName,
     tireQtyAfterArticle,
     alignmentAction,

@@ -161,6 +161,7 @@
       tenths: Logic.toTenths(job.hours),
       checked: Boolean(job.checked),
       checkedAt: job.checked_at || null,
+      fluids: Logic.cleanFluids(job.fluids),
       position: Number(job.position)
     })).sort((a, b) => a.position - b.position);
     return {
@@ -204,12 +205,15 @@
         if (error) throw asError(error);
       },
       async listTickets() {
-        const { data, error } = await client
-          .from("tickets")
-          .select("id, ticket_date, vehicle, completed_at, paused_at, rti_at, ticket_jobs (id, position, name, hours, checked, checked_at)")
-          .order("ticket_date", { ascending: false });
-        if (error) throw asError(error);
-        return (data || []).map(normalizeTicket);
+        const order = { ascending: false };
+        const withFluids = "id, ticket_date, vehicle, completed_at, paused_at, rti_at, ticket_jobs (id, position, name, hours, checked, checked_at, fluids)";
+        const plain = "id, ticket_date, vehicle, completed_at, paused_at, rti_at, ticket_jobs (id, position, name, hours, checked, checked_at)";
+        let result = await client.from("tickets").select(withFluids).order("ticket_date", order);
+        if (result.error && Logic.isMissingFluidsColumn(result.error.message)) {
+          result = await client.from("tickets").select(plain).order("ticket_date", order);
+        }
+        if (result.error) throw asError(result.error);
+        return (result.data || []).map(normalizeTicket);
       },
       async setJobChecked(jobId, checked, checkedAt) {
         const { data, error } = await client
@@ -274,11 +278,15 @@
         const patch = {};
         if (fields.name != null) patch.name = fields.name;
         if (fields.hours != null) patch.hours = fields.hours;
+        if (fields.fluids != null) patch.fluids = fields.fluids.length ? fields.fluids : null;
         const { data, error } = await client
           .from("ticket_jobs")
           .update(patch)
           .eq("id", jobId)
           .select("id");
+        if (error && Logic.isMissingFluidsColumn(error.message)) {
+          throw new Error("Fluids are not available yet.");
+        }
         if (error) throw asError(error);
         if (!data || data.length === 0) throw new Error("Could not save the job.");
       },
@@ -372,20 +380,38 @@
         });
         if (ticketError) throw asError(ticketError);
 
-        const rows = input.jobs.map((job, position) => ({
-          ticket_id: input.id,
-          user_id: userId,
-          position,
-          name: job.name,
-          hours: Logic.formatHours(job.tenths),
-          checked: Boolean(input.completedAt || input.rtiAt),
-          checked_at: input.rtiAt || input.completedAt || null
-        }));
+        const rows = input.jobs.map((job, position) => {
+          const row = {
+            ticket_id: input.id,
+            user_id: userId,
+            position,
+            name: job.name,
+            hours: Logic.formatHours(job.tenths),
+            checked: Boolean(input.completedAt || input.rtiAt),
+            checked_at: input.rtiAt || input.completedAt || null
+          };
+          const fluids = Logic.cleanFluids(job.fluids);
+          if (fluids.length) row.fluids = fluids;
+          return row;
+        });
 
-        const { data: jobRows, error: jobError } = await client
+        let jobResult = await client
           .from("ticket_jobs")
           .insert(rows)
-          .select("id, position, name, hours, checked, checked_at");
+          .select("id, position, name, hours, checked, checked_at, fluids");
+        if (jobResult.error && Logic.isMissingFluidsColumn(jobResult.error.message)) {
+          const plainRows = rows.map((row) => {
+            const copy = Object.assign({}, row);
+            delete copy.fluids;
+            return copy;
+          });
+          jobResult = await client
+            .from("ticket_jobs")
+            .insert(plainRows)
+            .select("id, position, name, hours, checked, checked_at");
+        }
+        const jobRows = jobResult.data;
+        const jobError = jobResult.error;
 
         if (jobError || !jobRows || jobRows.length !== rows.length) {
           await client.from("tickets").delete().eq("id", input.id);
@@ -1126,6 +1152,93 @@
     event.stopPropagation();
   }
 
+  function fluidAmountText(fluid) {
+    return [fluid && fluid.qty, fluid && fluid.unit].filter(Boolean).join(" ");
+  }
+
+  function appendFluidRow(list, fluid) {
+    const name = el("input", {
+      class: "fluid-name",
+      type: "text",
+      value: (fluid && fluid.name) || "",
+      maxlength: "80",
+      "aria-label": "Fluid",
+      autocomplete: "off"
+    });
+    const amount = el("input", {
+      class: "fluid-amount",
+      type: "text",
+      value: fluidAmountText(fluid),
+      maxlength: "20",
+      placeholder: "5 qt",
+      "aria-label": "Amount",
+      autocomplete: "off"
+    });
+    const remove = el("button", { type: "button", class: "button-small", text: "Remove" });
+    const row = el("div", { class: "fluid-row" }, [name, amount, remove]);
+    remove.addEventListener("click", (event) => {
+      stopToggle(event);
+      row.remove();
+    });
+    [name, amount, remove].forEach((node) => {
+      node.addEventListener("click", stopToggle);
+      node.addEventListener("mousedown", stopToggle);
+    });
+    list.append(row);
+  }
+
+  function readFluidEditor(root) {
+    const fluids = [];
+    if (!root) return fluids;
+    root.querySelectorAll(".fluid-row").forEach((row) => {
+      const name = Logic.cleanText(row.querySelector(".fluid-name").value);
+      const amount = Logic.parseFluidAmount(row.querySelector(".fluid-amount").value);
+      if (!name || !amount) return;
+      fluids.push({ name: name, qty: amount.qty, unit: amount.unit });
+    });
+    return Logic.cleanFluids(fluids);
+  }
+
+  function fluidEditor(fluids) {
+    const list = el("div", { class: "fluid-list" });
+    (fluids || []).forEach((fluid) => appendFluidRow(list, fluid));
+    const add = el("button", { type: "button", class: "button-small", text: "Add fluid" });
+    add.addEventListener("click", (event) => {
+      stopToggle(event);
+      appendFluidRow(list, null);
+    });
+    return el("div", { class: "fluid-editor" }, [list, add]);
+  }
+
+  function fluidsDisclosure(ticket, job) {
+    const fluids = job.fluids || [];
+    if (!fluids.length) return null;
+    const editor = fluidEditor(fluids);
+    const save = el("button", { type: "button", class: "button-small", text: "Save fluids" });
+    save.addEventListener("click", async (event) => {
+      stopToggle(event);
+      if (state.saving) return;
+      const next = readFluidEditor(editor);
+      state.saving = true;
+      try {
+        await saveJobPatch(ticket, job, { fluids: next }, () => {
+          job.fluids = next;
+        });
+        state.saving = false;
+        render();
+      } catch (error) {
+        state.saving = false;
+      }
+    });
+    editor.append(save);
+    const details = el("details", { class: "fluids" }, [
+      el("summary", { text: "Fluids" }),
+      editor
+    ]);
+    details.addEventListener("click", stopToggle);
+    return details;
+  }
+
   function alignmentButton(ticket, job) {
     const action = Logic.alignmentAction(job);
     if (!action) return null;
@@ -1157,7 +1270,7 @@
   }
 
   async function saveJobPatch(ticket, job, patch, apply, rollback) {
-    const previous = { name: job.name, tenths: job.tenths };
+    const previous = { name: job.name, tenths: job.tenths, fluids: (job.fluids || []).slice() };
     apply();
     noteLocalEdit();
     paintTotals(ticket);
@@ -1170,6 +1283,7 @@
     } catch (error) {
       job.name = previous.name;
       job.tenths = previous.tenths;
+      job.fluids = previous.fluids;
       if (rollback) rollback();
       paintTotals(ticket);
       paintTicket(ticket);
@@ -1515,6 +1629,7 @@
           el("span", { class: "job-name", text: job.name })
         ]),
         hoursButton(ticket, job),
+        fluidsDisclosure(ticket, job),
         el("div", { class: "job-tools" }, [
           alignmentButton(ticket, job),
           el("button", {
@@ -1838,7 +1953,7 @@
       row.append(button);
     }
 
-    function addRow() {
+    function addRow(fluids) {
       const row = el("div", { class: "edit-job" }, [
         el("input", {
           class: "job-name-input",
@@ -1856,7 +1971,8 @@
           placeholder: "0.0",
           "aria-label": "Hours"
         }),
-        el("button", { type: "button", class: "button-small remove-job", text: "Remove" })
+        el("button", { type: "button", class: "button-small remove-job", text: "Remove" }),
+        el("div", { class: "job-fluids" }, [fluidEditor(fluids || [])])
       ]);
       bindRow(row);
       list.append(row);
@@ -1902,7 +2018,7 @@
       }
       list.replaceChildren();
       parsed.jobs.forEach((job) => {
-        const row = addRow();
+        const row = addRow(job.fluids);
         row.querySelector(".job-name-input").value = job.name;
         row.querySelector(".job-hours-input").value = Logic.formatHours(job.tenths);
         refreshSoldButton(row);
@@ -2017,7 +2133,7 @@
           setError("Hours must be between 0 and 99.9.");
           return;
         }
-        jobs.push({ name, tenths });
+        jobs.push({ name, tenths, fluids: readFluidEditor(row) });
       }
       if (jobs.length === 0) {
         setError("Add at least one job.");

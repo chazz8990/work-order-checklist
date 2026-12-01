@@ -169,10 +169,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261201o/);
-assert.match(index, /logic\.js\?v=20261201o/);
-assert.match(index, /app\.js\?v=20261201o/);
-assert.match(index, /styles\.css\?v=20261201o/);
+assert.match(index, /config\.js\?v=20261201p/);
+assert.match(index, /logic\.js\?v=20261201p/);
+assert.match(index, /app\.js\?v=20261201p/);
+assert.match(index, /styles\.css\?v=20261201p/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
 assert.match(app, /Already have an account\? Log in/);
@@ -287,6 +287,45 @@ assert.strictEqual(logic.formatHours(parsed.jobs.reduce((sum, job) => sum + job.
 assert.strictEqual(parsed.jobs[0].lowConfidence, true);
 assert.strictEqual(parsed.jobs[1].lowConfidence, false);
 assert.strictEqual(logic.parseWorkOrderText("OIL CHANGE\nPART 1234567\n037003355").jobs.length, 1);
+const fluidOrder = [
+  "OIL CHANGE",
+  "0W-20 FULL SYNTHETIC OIL 007095761 75 5 QT",
+  "OIL FILTER 007013627 75 1",
+  "037003355",
+  "COOLANT FLUSH",
+  "COOLANT 50/50 007075078 75 1.5 GAL",
+  "087003302",
+  "CVT FLUID EXCHANGE",
+  "CVT FLUID 007009202 75 4 QT",
+  "087003251",
+  "FRONT DIFFERENTIAL SERVICE",
+  "GEAR OIL 75W-90 7024341 75 1 QT",
+  "077006635",
+  "BRAKE FLUID EXCHANGE",
+  "DOT 3/4 BRAKE FLUID 007075078 75 1 QT",
+  "077086967"
+].join("\n");
+const fluidJobs = logic.parseWorkOrderText(fluidOrder).jobs;
+assert.deepStrictEqual(fluidJobs.map((job) => job.name), [
+  "Oil change",
+  "Coolant flush",
+  "Transmission/CVT fluid exchange",
+  "Front diff service",
+  "Brake fluid exchange"
+]);
+assert.deepStrictEqual(fluidJobs[0].fluids, [{ name: "0W-20 synthetic", qty: "5", unit: "qt" }]);
+assert.strictEqual(logic.formatFluid(fluidJobs[0].fluids[0]), "0W-20 synthetic: 5 qt");
+assert.deepStrictEqual(fluidJobs[1].fluids, [{ name: "Coolant", qty: "1.5", unit: "gal" }]);
+assert.deepStrictEqual(fluidJobs[2].fluids, [{ name: "CVT fluid", qty: "4", unit: "qt" }]);
+assert.deepStrictEqual(fluidJobs[3].fluids, [{ name: "75W-90 gear oil", qty: "1", unit: "qt" }]);
+assert.deepStrictEqual(fluidJobs[4].fluids, [{ name: "DOT 3/4 brake fluid", qty: "1", unit: "qt" }]);
+assert.strictEqual(logic.parseFluidLine("OIL FILTER 007013627 75 1"), null);
+assert.deepStrictEqual(logic.parseFluidLine("0W-20 SYNTHETIC OIL $19.99 5 QT"), { name: "0W-20 synthetic", qty: "5", unit: "qt" });
+const afterLabor = logic.parseWorkOrderText("OIL CHANGE\n037003355\n0W-20 SYNTHETIC OIL 5 QT\nOIL FILTER 1");
+assert.deepStrictEqual(afterLabor.jobs[0].fluids, [{ name: "0W-20 synthetic", qty: "5", unit: "qt" }]);
+assert.strictEqual(logic.isMissingFluidsColumn("column ticket_jobs.fluids does not exist"), true);
+assert.strictEqual(logic.isMissingFluidsColumn("Could not find the 'fluids' column of 'ticket_jobs' in the schema cache"), true);
+assert.strictEqual(logic.isMissingFluidsColumn("permission denied"), false);
 assert.strictEqual(logic.parseWorkOrderText("TRANSMISSION FLUID EXCHANGE\n087003251").jobs[0].name, "Transmission/CVT fluid exchange");
 const tireBlock = [
   "DOZER SNE WERT SR BOTS LL",
