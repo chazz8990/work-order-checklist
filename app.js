@@ -421,7 +421,52 @@
     };
   }
 
+  let closeOpenMenu = function () {};
+
+  function menuControl(items) {
+    const panel = el("div", { class: "menu-panel", hidden: true, role: "menu" });
+    items.forEach((item) => panel.append(item));
+    const button = el("button", {
+      type: "button",
+      class: "top-button menu-button",
+      text: "Menu",
+      "aria-haspopup": "true",
+      "aria-expanded": "false"
+    });
+    const wrap = el("div", { class: "menu" }, [button, panel]);
+    function onOutside(event) {
+      if (!wrap.contains(event.target)) close();
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    function close() {
+      panel.hidden = true;
+      panel.setAttribute("hidden", "");
+      button.setAttribute("aria-expanded", "false");
+      document.removeEventListener("click", onOutside);
+      document.removeEventListener("keydown", onKey);
+    }
+    function open() {
+      panel.hidden = false;
+      panel.removeAttribute("hidden");
+      button.setAttribute("aria-expanded", "true");
+      document.addEventListener("click", onOutside);
+      document.addEventListener("keydown", onKey);
+    }
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (panel.hidden) open();
+      else close();
+    });
+    panel.addEventListener("click", () => close());
+    closeOpenMenu = close;
+    return wrap;
+  }
+
   function topbar() {
+    closeOpenMenu();
+    closeOpenMenu = function () {};
     const signedIn = Boolean(state.session);
     const route = currentRoute();
     const actions = [
@@ -430,17 +475,20 @@
     if (signedIn && !state.passwordSetup && route.name !== "new") {
       actions.push(el("a", { href: "#new", class: "top-link", text: "Add ticket" }));
     }
+    const menuItems = [];
     if (signedIn && !state.passwordSetup && route.name !== "invites") {
-      actions.push(el("a", { href: "#invites", class: "top-link", text: "Invite someone" }));
+      menuItems.push(el("a", { href: "#invites", class: "top-link menu-item", role: "menuitem", text: "Invite someone" }));
     }
     if (signedIn) {
-      actions.push(el("button", {
+      menuItems.push(el("button", {
         type: "button",
-        class: "top-button",
+        class: "top-button menu-item",
+        role: "menuitem",
         text: "Sign out",
         onclick: onSignOut
       }));
     }
+    if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
       el("a", { class: "brand", href: "#", text: "Work orders" }),
       el("div", { class: "top-actions" }, actions)
