@@ -14,6 +14,7 @@ create table if not exists public.tickets (
   ticket_date date not null,
   vehicle text not null,
   created_at timestamptz not null default now(),
+  completed_at timestamptz,
   constraint tickets_id_user unique (id, user_id),
   constraint tickets_vehicle_len check (char_length(btrim(vehicle)) between 1 and 120),
   constraint tickets_id_format check (

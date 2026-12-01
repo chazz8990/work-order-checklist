@@ -162,13 +162,13 @@
   }
 
   function isTicketOpen(ticket) {
-    return !ticket.jobs.length || ticket.jobs.some((job) => !job.checked);
+    return !ticket.completedAt;
   }
 
   function openTenths(tickets) {
     return (tickets || []).reduce((sum, ticket) => {
       if (!isTicketOpen(ticket)) return sum;
-      return sum + ticket.jobs.reduce((inner, job) => inner + (job.checked ? 0 : jobTenths(job)), 0);
+      return sum + ticketTenths(ticket);
     }, 0);
   }
 
@@ -178,33 +178,27 @@
     });
   }
 
-  function groupDoneByPayWeek(tickets) {
+  function groupCompletedByPayWeek(tickets) {
     const bySunday = new Map();
     (tickets || []).forEach((ticket) => {
-      const portions = new Map();
-      ticket.jobs.forEach((job) => {
-        if (!job.checked || !job.checkedAt) return;
-        const week = payWeekForInstant(job.checkedAt);
-        if (!week) return;
-        portions.set(week.sunday, (portions.get(week.sunday) || 0) + jobTenths(job));
-      });
-      portions.forEach((tenths, sunday) => {
-        if (!bySunday.has(sunday)) {
-          bySunday.set(sunday, {
-            sunday,
-            label: formatPayWeekLabel(sunday),
-            totalTenths: 0,
-            tickets: []
-          });
-        }
-        const bucket = bySunday.get(sunday);
-        bucket.totalTenths += tenths;
-        bucket.tickets.push({ ticket, weekTenths: tenths });
-      });
+      if (!ticket.completedAt) return;
+      const week = payWeekForInstant(ticket.completedAt);
+      if (!week) return;
+      if (!bySunday.has(week.sunday)) {
+        bySunday.set(week.sunday, {
+          sunday: week.sunday,
+          label: week.label,
+          totalTenths: 0,
+          tickets: []
+        });
+      }
+      const bucket = bySunday.get(week.sunday);
+      bucket.totalTenths += ticketTenths(ticket);
+      bucket.tickets.push(ticket);
     });
     const weeks = [...bySunday.values()];
     weeks.forEach((week) => {
-      week.tickets.sort((a, b) => b.ticket.date.localeCompare(a.ticket.date) || a.ticket.vehicle.localeCompare(b.ticket.vehicle));
+      week.tickets.sort((a, b) => b.date.localeCompare(a.date) || a.vehicle.localeCompare(b.vehicle));
     });
     weeks.sort((a, b) => b.sunday.localeCompare(a.sunday));
     return weeks;
@@ -648,7 +642,7 @@
     isTicketOpen,
     openTenths,
     openTickets,
-    groupDoneByPayWeek,
+    groupCompletedByPayWeek,
     configProblem,
     isConfigured,
     SITE_URL,

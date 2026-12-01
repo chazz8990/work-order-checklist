@@ -273,6 +273,47 @@ h3 {
   background: #8ee4ae;
 }
 
+.section-title {
+  margin: 1.2rem 0 0.4rem;
+}
+
+.confirm-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 1rem;
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+  background: rgba(16, 32, 51, 0.55);
+}
+
+.confirm-card {
+  width: min(100%, 28rem);
+  padding: 1rem;
+  background: var(--paper);
+  border-radius: 14px;
+}
+
+.confirm-card p {
+  margin: 0 0 0.9rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.confirm-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.confirm-actions .button-primary,
+.confirm-actions .button-small {
+  width: 100%;
+  min-height: 48px;
+}
+
 .week-spotlight {
   margin: 0 0 1rem;
   padding: 0.75rem 0.9rem;

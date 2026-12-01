@@ -159,10 +159,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261201f/);
-assert.match(index, /logic\.js\?v=20261201f/);
-assert.match(index, /app\.js\?v=20261201f/);
-assert.match(index, /styles\.css\?v=20261201f/);
+assert.match(index, /config\.js\?v=20261201g/);
+assert.match(index, /logic\.js\?v=20261201g/);
+assert.match(index, /app\.js\?v=20261201g/);
+assert.match(index, /styles\.css\?v=20261201g/);
 assert.match(app, /photoInput\.click\(\)/);
 assert.doesNotMatch(fs.readFileSync(path.join(root, "styles.css"), "utf8"), /clip:\s*rect/);
 
@@ -302,31 +302,75 @@ assert.strictEqual(logic.payWeekForInstant(saturdaySummer).date, "2026-07-11");
 assert.strictEqual(logic.payWeekForInstant(sundaySummer).date, "2026-07-12");
 assert.notStrictEqual(logic.payWeekForInstant(saturdaySummer).sunday, logic.payWeekForInstant(sundaySummer).sunday);
 
-const carried = {
-  id: "carry",
+const stillOpen = {
+  id: "open",
   date: "2026-12-05",
   vehicle: "2025 Subaru Crosstrek Wilderness",
+  completedAt: null,
   jobs: [
     { name: "Oil change", tenths: 3, checked: true, checkedAt: saturdayNight },
     { name: "Spark plugs", tenths: 18, checked: true, checkedAt: sundayMorning },
     { name: "Coolant flush", tenths: 8, checked: false, checkedAt: null }
   ]
 };
-const doneWeeks = logic.groupDoneByPayWeek([carried]);
-assert.strictEqual(doneWeeks[0].label, "Week of Dec 7 \u2013 12, 2026");
-assert.strictEqual(doneWeeks[0].totalTenths, 18);
-assert.strictEqual(doneWeeks[0].tickets[0].weekTenths, 18);
-assert.strictEqual(doneWeeks[1].label, "Week of Nov 30 \u2013 Dec 5, 2026");
-assert.strictEqual(doneWeeks[1].totalTenths, 3);
-assert.strictEqual(logic.openTenths([carried]), 8);
-assert.strictEqual(logic.openTickets([carried]).length, 1);
-carried.jobs[2].checked = true;
-carried.jobs[2].checkedAt = sundayMorning;
-assert.strictEqual(logic.openTickets([carried]).length, 0);
-assert.strictEqual(logic.openTenths([carried]), 0);
+assert.strictEqual(logic.groupCompletedByPayWeek([stillOpen]).length, 0);
+assert.strictEqual(logic.openTickets([stillOpen]).length, 1);
+assert.strictEqual(logic.openTenths([stillOpen]), 29);
 
-const migrationChecked = fs.readFileSync(path.join(root, "supabase/migrations/20261201190000_checked_at.sql"), "utf8");
-assert.match(migrationChecked, /add column if not exists checked_at timestamptz/);
-assert.match(migrationChecked, /where checked = true/);
+const checkedNotComplete = {
+  id: "ready",
+  date: "2026-12-04",
+  vehicle: "2019 Toyota Camry",
+  completedAt: null,
+  jobs: [
+    { name: "Brakes", tenths: 12, checked: true, checkedAt: saturdayNight }
+  ]
+};
+assert.strictEqual(logic.openTickets([checkedNotComplete]).length, 1);
+assert.strictEqual(logic.groupCompletedByPayWeek([checkedNotComplete]).length, 0);
+
+const finishedSaturday = {
+  id: "sat",
+  date: "2026-12-01",
+  vehicle: "2025 Subaru Crosstrek Wilderness",
+  completedAt: saturdayNight,
+  jobs: [
+    { name: "Oil change", tenths: 3, checked: true, checkedAt: "2026-12-01T18:00:00.000Z" },
+    { name: "Spark plugs", tenths: 18, checked: true, checkedAt: saturdayNight }
+  ]
+};
+const finishedSunday = {
+  id: "sun",
+  date: "2026-12-04",
+  vehicle: "2018 Honda Civic",
+  completedAt: sundayMorning,
+  jobs: [
+    { name: "Brakes", tenths: 12, checked: true, checkedAt: saturdayNight }
+  ]
+};
+const completedWeeks = logic.groupCompletedByPayWeek([finishedSaturday, finishedSunday, stillOpen]);
+assert.strictEqual(completedWeeks.length, 2);
+assert.strictEqual(completedWeeks[0].label, "Week of Dec 7 \u2013 12, 2026");
+assert.strictEqual(completedWeeks[0].totalTenths, 12);
+assert.strictEqual(completedWeeks[0].tickets[0].id, "sun");
+assert.strictEqual(completedWeeks[1].label, "Week of Nov 30 \u2013 Dec 5, 2026");
+assert.strictEqual(completedWeeks[1].totalTenths, 21);
+assert.strictEqual(logic.openTenths([finishedSaturday, finishedSunday, stillOpen]), 29);
+assert.strictEqual(logic.openTickets([finishedSaturday, finishedSunday, stillOpen]).map((ticket) => ticket.id).join(","), "open");
+
+const summerWeeks = logic.groupCompletedByPayWeek([
+  { id: "ss", date: "2026-07-11", vehicle: "A", completedAt: saturdaySummer, jobs: [{ tenths: 10, checked: true }] },
+  { id: "su", date: "2026-07-11", vehicle: "B", completedAt: sundaySummer, jobs: [{ tenths: 5, checked: true }] }
+]);
+assert.strictEqual(summerWeeks.length, 2);
+assert.notStrictEqual(summerWeeks[0].sunday, summerWeeks[1].sunday);
+assert.strictEqual(summerWeeks[0].totalTenths, 5);
+assert.strictEqual(summerWeeks[1].totalTenths, 10);
+assert.strictEqual(logic.payWeekForInstant(saturdaySummer).date, "2026-07-11");
+assert.strictEqual(logic.payWeekForInstant(sundaySummer).date, "2026-07-12");
+
+const migrationComplete = fs.readFileSync(path.join(root, "supabase/migrations/20261201200000_ticket_completed_at.sql"), "utf8");
+assert.match(migrationComplete, /add column if not exists completed_at timestamptz/);
+assert.match(migrationComplete, /public\.tickets/);
 
 console.log("All logic tests passed");

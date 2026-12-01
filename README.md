@@ -54,18 +54,18 @@ The add form builds this id the same way. Labor hours are stored to one decimal 
 
 ## Pay weeks
 
-History credits finished hours to the pay week when the job was checked. A pay week runs Sunday through Saturday in America/Chicago. Saturday is the last day in the week, and the next week starts Sunday. He does not work Sundays, so each week is labeled by its Monday–Saturday dates. A job checked on Sunday counts in the week that starts that Sunday. Hours that are not checked stay in the Open total at the top until the ticket is fully done.
+A ticket's full hours count in the pay week when it is marked complete. A pay week runs Sunday through Saturday in America/Chicago. Saturday is the last day in the week, and the next week starts Sunday. He does not work Sundays, so each week is labeled by its Monday–Saturday dates. A ticket marked complete on Sunday counts in the week that starts that Sunday. Open tickets stay at the top, with their total hours, and do not count in a week until he marks them complete.
 
-A job checked on Tuesday `2026-12-01` shows under **Week of Nov 30 – Dec 5, 2026**.
+A ticket marked complete on Tuesday `2026-12-01` shows under **Week of Nov 30 – Dec 5, 2026**.
 
-| Ticket date | Week label |
+| Completed on | Week label |
 | --- | --- |
 | `2026-11-29` (Sunday) | Week of Nov 30 – Dec 5, 2026 |
 | `2026-12-01` (Tuesday) | Week of Nov 30 – Dec 5, 2026 |
 | `2026-12-05` (Saturday) | Week of Nov 30 – Dec 5, 2026 |
 | `2026-12-06` (Sunday) | Week of Dec 7 – 12, 2026 |
 
-Dates are calendar days in America/Chicago. A `YYYY-MM-DD` value is never run through UTC, so the day on the ticket stays on that day. The add form defaults the date to today in America/Chicago. Newest week first. Each week shows its tickets (vehicle, date, hours, and how many jobs are checked) and the week's total hours. Each day under the week has a subtotal.
+Dates are calendar days in America/Chicago. A `YYYY-MM-DD` value is never run through UTC, so the day on the ticket stays on that day. The add form defaults the date to today in America/Chicago. Newest week first. Open tickets show total hours and progress. Each completed week shows **Completed X hrs** for the full hours of tickets marked complete in that week.
 
 ## Add a ticket in the app
 
@@ -174,9 +174,9 @@ Sign out on a shared computer when the list is done. After the invites migration
 node logic.test.js
 ```
 
-GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201f`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
+GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201g`. After each change to those files, bump that value in `index.html` (for example `?v=20261201h`) so a phone loads the new copy.
 
-Done hours on the history page count in the Sunday–Saturday week when the job was checked, in America/Chicago. Unfinished tickets stay under Open tickets. Before using that, run `supabase/migrations/20261201190000_checked_at.sql` in the SQL editor. It adds `checked_at` if the column is missing and fills it for jobs that are already checked.
+Week totals use `tickets.completed_at`. Before using that, run `supabase/migrations/20261201200000_ticket_completed_at.sql` in the SQL editor. It adds `completed_at` if the column is missing. Existing tickets stay open until they are marked complete.
 
 Serve the folder and open the site over http (a `file://` page cannot load the sign-in library):
 
