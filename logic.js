@@ -527,6 +527,7 @@
     { name: "Rear diff service", phrases: ["rear diff", "rear differential"] },
     { name: "Diff service", phrases: ["differential", "diff service", "diff"] },
     { name: "Vehicle inspection", phrases: ["vehicle inspection", "inspection", "multi point"] },
+    { name: "Courtesy check", phrases: ["courtesy check", "courtesy"] },
     { name: "Battery", phrases: ["battery"] },
     { name: "Alignment check", phrases: ["alignment check", "align check", "check alignment", "alignment chk", "align chk"] },
     { name: "Alignment", phrases: ["alignment", "align"] },
@@ -536,16 +537,26 @@
     { name: "Tires", phrases: ["low profile", "low pro", "tpms", "mount and balance", "mount", "balance", "tire", "tires", "lp"] }
   ];
 
-  function tireDisplayName(tokens) {
-    const text = tokens.join(" ");
-    const count = text.match(/\b([1-9]|1[0-2])\b/);
+  function tireQtyAfterArticle(line, article) {
+    if (!line || !article) return null;
+    const match = String(line).match(new RegExp("(?:^|\\D)" + article + "\\s+(\\d{2})\\s+(\\d{1,2})(?![\\d])"));
+    if (!match) return null;
+    const qty = Number(match[2]);
+    if (!Number.isInteger(qty) || qty < 1 || qty > 12) return null;
+    return String(qty);
+  }
+
+  function tireDisplayName(tokens, laborLine, article) {
+    const qty = tireQtyAfterArticle(laborLine, article);
     const low = phraseInTokens(tokens, "low profile") || phraseInTokens(tokens, "low pro") || phraseInTokens(tokens, "lp");
-    if (count && low) return count[1] + " low profile tires";
-    if (count && (phraseInTokens(tokens, "tire") || phraseInTokens(tokens, "tires"))) return count[1] + " tires";
+    const tire = phraseInTokens(tokens, "tire") || phraseInTokens(tokens, "tires");
+    if (qty && low) return qty + " low profile tires";
+    if (qty && tire) return qty + " tires";
+    if (low) return "Low profile tires";
     return "Tires";
   }
 
-  function normalizeJobName(blockText, fallbackName) {
+  function normalizeJobName(blockText, fallbackName, laborLine, article) {
     const tokens = foldOcr(blockText).split(" ").filter(Boolean);
     let best = null;
     JOB_RULES.forEach((rule) => {
@@ -559,7 +570,7 @@
       const kept = cleanText(fallbackName) || cleanText(blockText);
       return { name: kept, confident: false };
     }
-    if (best.name === "Tires") return { name: tireDisplayName(tokens), confident: true };
+    if (best.name === "Tires") return { name: tireDisplayName(tokens, laborLine, article), confident: true };
     return { name: best.name, confident: true };
   }
 
@@ -596,7 +607,9 @@
     if (/REAR/.test(upper) && /DIFF/.test(upper)) return "Rear diff";
     if (/BRAKE\s*FLUID/.test(upper)) return "Brake fluid exchange";
     if (/INSPECTION/.test(upper)) return "Vehicle inspection";
-    if (/ALIGN/.test(upper) && /CHECK|CHK/.test(upper)) return "Alignment check";
+    if (/ALIGN/.test(upper) && /\b(?:CHECK|CHK)\b/.test(upper) && !/RECHECK/.test(upper)) return "Alignment check";
+    if (/COURTESY/.test(upper)) return "Courtesy check";
+    if (/ALIGN/.test(upper)) return "Alignment";
     return titleCaseWords(source.replace(/\([^)]*\)/g, " "));
   }
 
@@ -702,14 +715,15 @@
       if (inlineVehicle && !vehicle) vehicle = inlineVehicle;
       const labor = laborNumbersFromLine(line);
       if (labor.length) {
-        const named = normalizeJobName(block.concat(line).join(" "), friendlyJobName(heading, line));
         labor.forEach((item) => {
+          const named = normalizeJobName(block.concat(line).join(" "), friendlyJobName(heading, line), line, item.digits);
           if (!named.name) return;
           const confidence = confidenceForDigits(tokens, item.digits);
+          const courtesy = named.name === "Courtesy check";
           jobs.push({
             name: named.name,
             tenths: item.tenths,
-            lowConfidence: !named.confident || item.tenths === 1 || (confidence != null && confidence < LOW_CONFIDENCE)
+            lowConfidence: !named.confident || (item.tenths === 1 && !courtesy) || (confidence != null && confidence < LOW_CONFIDENCE)
           });
         });
         return;
@@ -803,6 +817,7 @@
     inviteScreen,
     parseWorkOrderText,
     normalizeJobName,
+    tireQtyAfterArticle,
     alignmentAction,
     soldAlignmentPatch,
     ALIGNMENT_CHECK_NAME,

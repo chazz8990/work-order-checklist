@@ -169,10 +169,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261201l/);
-assert.match(index, /logic\.js\?v=20261201l/);
-assert.match(index, /app\.js\?v=20261201l/);
-assert.match(index, /styles\.css\?v=20261201l/);
+assert.match(index, /config\.js\?v=20261201m/);
+assert.match(index, /logic\.js\?v=20261201m/);
+assert.match(index, /app\.js\?v=20261201m/);
+assert.match(index, /styles\.css\?v=20261201m/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
 assert.match(app, /Already have an account\? Log in/);
@@ -292,10 +292,18 @@ const tireBlock = [
   "DOZER SNE WERT SR BOTS LL",
   "4 LOW PR0F1LE T1RES",
   "MOUNT AND BALANCE",
-  "LABOR 117003355"
+  "LABOR 117003355 75 4"
 ].join("\n");
 const tires = logic.parseWorkOrderText(tireBlock);
 assert.strictEqual(tires.jobs[0].name, "4 low profile tires");
+const lowInstall = logic.parseWorkOrderText("LOW PROFILE TIRE INSTALLATION 117006472 75 4 N/C N/C");
+assert.strictEqual(lowInstall.jobs[0].name, "4 low profile tires");
+assert.strictEqual(lowInstall.jobs[0].tenths, 11);
+assert.strictEqual(logic.parseWorkOrderText("LOW PROFILE TIRE INSTALLATION 117006472 35 4").jobs[0].name, "4 low profile tires");
+assert.strictEqual(logic.parseWorkOrderText("LOW PROFILE TIRE INSTALLATION 117006472 7 5 4").jobs[0].name, "Low profile tires");
+assert.strictEqual(logic.tireQtyAfterArticle("117006472 75 4 N/C", "117006472"), "4");
+assert.strictEqual(logic.tireQtyAfterArticle("117006472 35 2", "117006472"), "2");
+assert.strictEqual(logic.tireQtyAfterArticle("117006472 75", "117006472"), null);
 assert.strictEqual(tires.jobs[0].tenths, 11);
 assert.strictEqual(tires.jobs[0].lowConfidence, false);
 const garbage = logic.parseWorkOrderText("DOZER SNE WERT SR BOTS LL\nLABOR 217003355");
@@ -336,6 +344,19 @@ const battery = logic.parseWorkOrderText("Battery Test Results\n017008800");
 assert.strictEqual(battery.jobs[0].name, "Battery");
 assert.strictEqual(battery.jobs[0].tenths, 1);
 assert.strictEqual(battery.jobs[0].lowConfidence, true);
+const courtesy = logic.parseWorkOrderText("COURTESY CHECK\nBattery Test Results\nCOURTESY CHECK 017046930 75 1");
+assert.strictEqual(courtesy.jobs.length, 1);
+assert.strictEqual(courtesy.jobs[0].name, "Courtesy check");
+assert.strictEqual(courtesy.jobs[0].tenths, 1);
+assert.strictEqual(courtesy.jobs[0].lowConfidence, false);
+const recheck = logic.parseWorkOrderText("LIFETIME WHEEL ALIGNMENT RECHECK 087022837");
+assert.strictEqual(recheck.jobs[0].name, "Alignment");
+assert.strictEqual(recheck.jobs[0].tenths, 8);
+const excluded = ["007095761", "007013627", "7024341", "007075078", "7009202", "007009202", "7097782", "020454"];
+excluded.forEach((article) => {
+  assert.strictEqual(logic.parseWorkOrderText("PART " + article).jobs.length, 0, article);
+});
+assert.strictEqual(logic.parseWorkOrderText(excluded.map((article) => "PART " + article).join("\n")).jobs.length, 0);
 assert.strictEqual(logic.parseWorkOrderText("Date: 12/01/2026\n2025 SUBARU CROSSTREK").date, "2026-12-01");
 const merged = logic.mergeWorkOrders([
   logic.parseWorkOrderText("OIL CHANGE\n037003355"),
