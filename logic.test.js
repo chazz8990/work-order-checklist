@@ -170,10 +170,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261202e/);
-assert.match(index, /logic\.js\?v=20261202e/);
-assert.match(index, /app\.js\?v=20261202e/);
-assert.match(index, /styles\.css\?v=20261202e/);
+assert.match(index, /config\.js\?v=20261202f/);
+assert.match(index, /logic\.js\?v=20261202f/);
+assert.match(index, /app\.js\?v=20261202f/);
+assert.match(index, /styles\.css\?v=20261202f/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
 assert.match(app, /Already have an account\? Log in/);
@@ -425,6 +425,9 @@ assert.match(app, /fluids-chevron/);
 assert.match(app, /class: "fluids-label", text: "Fluids"/);
 assert.doesNotMatch(app, /fluidPreview/);
 assert.match(app, /text: "Add photo"/);
+assert.match(app, /class: "add-job-disclosure"/);
+assert.match(app, /class: "add-job-label", text: "Add job"/);
+assert.doesNotMatch(app, /text: "Add a job"/);
 assert.match(app, /Take another page/);
 assert.match(app, /Choose photos/);
 assert.doesNotMatch(app, /Fluids from the photo/);
@@ -560,7 +563,64 @@ assert.deepStrictEqual(revised.jobs.map((job) => [job.name, job.tenths]), [
   ["TPMS sensor replacement left rear", 9]
 ]);
 assert.strictEqual(revised.jobs.reduce((sum, job) => sum + job.tenths, 0), 37);
+const revisionOcr = [
+  "WO REVISION Vehicle Details:",
+  "",
+  "2015 LEXUS IS250 BASE [RED]",
+  "Description Article # ID FRH Hours Qty",
+  "COMPLETE VEHICLE INSPECTION",
+  "Battery Test Results",
+  "Steering, Suspension, Alignment Symptoms Sheet",
+  "VEHICLE INSPECTION 7028789 75TN 05 1",
+  "TPMS DIAGNOSTICS 7011001 75TN O.5 1",
+  "ALIGNMENT SERVICE (LIFETIME WARRANTY)",
+  "LIFETIME WHEEL ALIGNMENT 7011002 75TN 12 1",
+  "TIRE ROTATION WI LIFETIME BALANCE RECHECK NIC",
+  "TIRE ROTATION - NO CHARGE 7001119 75TN",
+  "LBR-DISC",
+  "LIFETIME BALANCE RECHECK LABOR 7011003 75TN 03 1",
+  "LIFETIME WHEEL BAL LABOR (JOBS) 7011004 75TN 03 1",
+  "TPMS SENSOR REPLACEMENT - LEFT REAR",
+  "TPMS RESET 7011005 75TN 03 1",
+  "TPMS SENSOR & BALANCE LABOR 7011006 75TN 06 1",
+  "PRT-DISC"
+].join("\n");
+const revisedOcr = logic.parseWorkOrderText(revisionOcr);
+assert.strictEqual(revisedOcr.vehicle, "2015 Lexus IS250 Base");
+assert.deepStrictEqual(revisedOcr.jobs.map((job) => [job.name, job.tenths]), [
+  ["CVI", 5],
+  ["TPMS diagnostics", 5],
+  ["Alignment", 12],
+  ["Tire rotation w/ balance", 6],
+  ["TPMS sensor replacement left rear", 9]
+]);
+assert.strictEqual(revisedOcr.jobs.reduce((sum, job) => sum + job.tenths, 0), 37);
+assert.strictEqual(logic.parseWorkOrderText("ALIGNMENT SERVICE\nLIFETIME WHEEL ALIGNMENT 7011002 75TN iz 1").jobs[0].tenths, 12);
+assert.strictEqual(logic.parseVehicleDetails("Vehicle Details:\n2015 LEXUS 1S250 BASE [RED]").vehicle, "2015 Lexus IS250 Base");
+const splitFrh = [
+  "FRH",
+  "Hours",
+  "COMPLETE VEHICLE INSPECTION",
+  "7028789 75TN",
+  "05",
+  "TPMS DIAGNOSTICS",
+  "7011001",
+  "0.5"
+].join("\n");
+const split = logic.parseWorkOrderText(splitFrh);
+assert.deepStrictEqual(split.jobs.map((job) => [job.name, job.tenths]), [
+  ["CVI", 5],
+  ["TPMS diagnostics", 5]
+]);
 assert.strictEqual(logic.parseWorkOrderText("VEHICLE INSPECTION\n057028789 0.5").jobs[0].tenths, 5);
+assert.strictEqual(logic.parseWorkOrderText("VEHICLE INSPECTION\n0570287 89").jobs[0].tenths, 5);
+assert.strictEqual(logic.parseWorkOrderText("OIL CHANGE\nO37003355").jobs[0].tenths, 3);
+assert.strictEqual(logic.parseWorkOrderText("SPARK PLUGS\n1870424 55").jobs[0].tenths, 18);
+assert.deepStrictEqual(logic.parseWorkOrderText("FULL SYNTHETIC OIL CHANGE 037003355\nSPARK PLUGS 187042455").jobs.map((job) => [job.name, job.tenths]), [
+  ["Oil change", 3],
+  ["Spark plugs", 18]
+]);
+assert.strictEqual(logic.parseWorkOrderText("GEAR OIL 75W-90 7024341 75 1 QT\nOIL CHANGE\n037003355").jobs.length, 1);
 assert.strictEqual(logic.parseWorkOrderText("VEHICLE INSPECTION\n057028789 0.5").jobs.length, 1);
 assert.strictEqual(logic.headerKey("COMPLETE VEHICLE INSPECTION"), "complete vehicle inspection");
 assert.strictEqual(logic.applyJobNameRule([
@@ -574,6 +634,12 @@ assert.strictEqual(logic.parseWorkOrderText(cviSheet, {
   rules: [{ headerKey: "complete vehicle inspection", name: "Shop inspection" }]
 }).jobs[0].name, "Shop inspection");
 assert.strictEqual(logic.ticketDraftFromReading({ jobs: [] }, "2026-12-01"), null);
+assert.strictEqual(logic.ticketDraftFromReading({ jobs: [{ name: "CVI", tenths: 0 }], vehicle: "" }, "2026-12-01"), null);
+assert.match(app, /Couldn't read that, try again closer and flatter/);
+assert.match(app, /text: "Delete ticket"/);
+assert.match(app, /api\.deleteTicket\(ticket\.id\)/);
+assert.match(app, /cameraInput\.click\(\)/);
+assert.doesNotMatch(app, /No jobs found in the photo/);
 const oilDraft = logic.ticketDraftFromReading(logic.parseWorkOrderText("OIL CHANGE\n0W-20 FULL SYNTHETIC OIL 5 QT\n037003355"), "2026-12-01");
 assert.strictEqual(oilDraft.jobs[0].name, "Oil change");
 assert.deepStrictEqual(oilDraft.jobs[0].fluids, [{ name: "0W-20 synthetic", qty: "5", unit: "qt" }]);

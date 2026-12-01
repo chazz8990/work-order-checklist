@@ -651,7 +651,8 @@
     if (/\d{5,}/.test(line) || /^\d{4}\b/.test(line)) return false;
     if (/\b\d+(?:\.\d+)?\s*(?:qt|qts|gal|gals|oz|ml|l)\b/i.test(line)) return false;
     if (/\d\s*W\s*-?\s*\d/i.test(line)) return false;
-    if (/^(?:QTY|QUANTITY|PRICE|AMOUNT|TOTAL|SUBTOTAL|TAX|LABOR|PART|PARTS|DESCRIPTION|PAGE|PHONE|DATE|VIN|LIC|MILEAGE)\b/i.test(line)) return false;
+    if (/^(?:QTY|QUANTITY|PRICE|AMOUNT|TOTAL|SUBTOTAL|TAX|LABOR|PART|PARTS|DESCRIPTION|PAGE|PHONE|DATE|VIN|LIC|MILEAGE|FRH|HOURS|ARTICLE|ID)\b/i.test(line)) return false;
+    if (/^(?:LBR|PRT)[\s-]*DISC\b/i.test(line)) return false;
     const letters = line.match(/[A-Za-z]/g) || [];
     if (letters.length < 3) return false;
     const uppers = letters.filter((ch) => ch === ch.toUpperCase() && ch !== ch.toLowerCase());
@@ -780,6 +781,39 @@
     return titleCaseWords(source.replace(/\([^)]*\)/g, " "));
   }
 
+  function normalizeOcrDigits(line) {
+    return String(line || "").replace(/[OoIl|Ss]/g, function (ch, index, source) {
+      const prevDigit = /\d/.test(source.charAt(index - 1));
+      const nextDigit = /\d/.test(source.charAt(index + 1));
+      if (ch === "S" || ch === "s") return prevDigit ? "5" : ch;
+      if (!prevDigit && !nextDigit) return ch;
+      if (ch === "O" || ch === "o") return "0";
+      return "1";
+    });
+  }
+
+  function glueSplitArticle(line) {
+    if (/TN/i.test(line || "")) return String(line || "");
+    return String(line || "").replace(/(^|[^\d])([01]\d{6})\s+(\d{2})(?!\d)/g, function (match, pre, seven, two) {
+      return pre + seven + two;
+    });
+  }
+
+  function leadBeforeLabor(line) {
+    const source = glueSplitArticle(normalizeOcrDigits(line));
+    const match = source.match(/^(.*?)(?:^|\s)\d{9}\b/);
+    return match ? match[1].trim() : "";
+  }
+
+  function sameNineSection(header, lead) {
+    const current = String(header || "").toUpperCase();
+    const next = String(lead || "").toUpperCase();
+    if (!current || !next) return false;
+    if (current === next) return true;
+    const keys = ["OIL", "SPARK", "COOLANT", "CVT", "TRANSMISSION", "DIFF", "BRAKE", "INSPECTION", "ALIGN", "ROTAT", "BALANCE", "BATTERY", "COURTESY", "TPMS"];
+    return keys.some((key) => current.includes(key) && next.includes(key));
+  }
+
   function laborNumbersFromLine(line) {
     const found = [];
     function add(digits) {
@@ -787,9 +821,10 @@
       if (found.some((item) => item.digits === digits)) return;
       found.push({ digits, tenths: Number(digits.slice(0, 2)) });
     }
-    const compact = line.match(/\d{9}/g) || [];
+    const source = glueSplitArticle(normalizeOcrDigits(line));
+    const compact = source.match(/\d{9}/g) || [];
     compact.forEach(add);
-    const spaced = line.match(/\d{3}[\s-]\d{3}[\s-]\d{3}/g) || [];
+    const spaced = source.match(/\d{3}[\s-]\d{3}[\s-]\d{3}/g) || [];
     spaced.forEach((token) => add(token.replace(/\D/g, "")));
     return found;
   }
@@ -902,6 +937,13 @@
   }
 
   function titleModel(word) {
+    const repaired = String(word || "")
+      .replace(/^1(?=[A-Za-z])/, "I")
+      .replace(/[Oo]/g, function (ch, index, source) {
+        if (/\d/.test(source.charAt(index - 1)) || /\d/.test(source.charAt(index + 1))) return "0";
+        return ch;
+      });
+    word = repaired;
     if (/[a-z]/i.test(word) && /\d/.test(word)) return String(word).toUpperCase();
     const key = String(word || "").toLowerCase().replace(/[^a-z0-9]/g, "");
     if (!key || !/[a-z]/.test(key)) return "";
@@ -947,6 +989,14 @@
       if (isVehicleStop(raw[i])) break;
       if (/^(?:vin|lic|license|plate|mileage|odometer)$/i.test(raw[i])) break;
       if (/^\d{5,}$/.test(raw[i])) break;
+      if (raw[i] === "[" || /^\[/.test(raw[i])) {
+        if (!/\]$/.test(raw[i])) {
+          while (i + 1 < raw.length && raw[i + 1] !== "]") i += 1;
+          if (raw[i + 1] === "]") i += 1;
+        }
+        continue;
+      }
+      if (/^(?:description|article|frh|hours|qty|id)$/i.test(raw[i].replace(/[^A-Za-z]/g, ""))) break;
       tokens.push(raw[i]);
     }
     const taken = takeYear(tokens);
@@ -958,7 +1008,10 @@
       makeName = make.name;
       modelWords = taken.rest.slice(make.index + make.used);
     }
-    const model = modelWords.map(titleModel).filter(Boolean).join(" ");
+    const model = modelWords.map(titleModel).filter((word) => {
+      const letters = String(word || "").replace(/[^A-Za-z]/g, "");
+      return letters.length >= 2 || /\d/.test(word || "");
+    }).join(" ");
     if (!makeName && model.replace(/[^A-Za-z]/g, "").length < 3) {
       return { vehicle: "", confident: false };
     }
@@ -981,7 +1034,7 @@
     const inline = vehicleRemainder(lines[start]);
     if (inline && !isVehicleStop(inline) && !isJobHeaderLine(inline)) collected.push(inline);
     for (let i = start + 1; i < lines.length && collected.length < 3; i += 1) {
-      if (isVehicleStop(lines[i]) || isJobHeaderLine(lines[i])) break;
+      if (isVehicleStop(lines[i]) || isJobHeaderLine(lines[i]) || /\b(?:DESCRIPTION|ARTICLE|FRH)\b/i.test(lines[i])) break;
       collected.push(lines[i]);
     }
     return vehicleFromDetailText(collected.join(" "));
@@ -1271,24 +1324,106 @@
 
   function isFrhLayout(text) {
     const source = String(text || "");
-    if (/FRH\s*Hours/i.test(source)) return true;
-    return /(?:^|[^\d])\d{7}(?!\d)[^\n]*\d+\.\d/.test(source);
+    if (/FRH[\s\S]{0,80}Hours/i.test(source)) return true;
+    const lines = source.split(/\n/).map((line) => line.trim()).filter(Boolean);
+    if (lines.some((line) => frhFromLine(line))) return true;
+    for (let i = 0; i < lines.length; i += 1) {
+      const article = sevenDigitArticle(lines[i]);
+      if (!article || /\b(?:qt|qts|gal|gals|oz)\b/i.test(lines[i])) continue;
+      for (let j = i + 1; j <= i + 2 && j < lines.length; j += 1) {
+        if (hoursOnlyTenths(lines[j]) != null) {
+          const barePair = /^\d{2}$/.test(normalizeOcrHours(lines[j]).trim());
+          if (!(barePair && /^[01]/.test(article) && !/TN/i.test(lines[i]))) return true;
+        }
+        if (sevenDigitArticle(lines[j]) || /\d{9}/.test(lines[j])) break;
+      }
+    }
+    return false;
+  }
+
+  function normalizeOcrHours(line) {
+    return String(line || "")
+      .replace(/[Oo](?=\s*\.\s*\d)/g, "0")
+      .replace(/(\d)\s*\.\s*(\d{1,2})/g, function (match, whole, frac) { return whole + "." + frac; });
+  }
+
+  function repairHoursToken(token) {
+    const map = { o: "0", O: "0", i: "1", I: "1", l: "1", "|": "1", z: "2", Z: "2", s: "5", S: "5" };
+    return String(token || "").replace(/[oOiIl|zZsS]/g, function (ch) { return map[ch]; }).replace(/\s+/g, "");
+  }
+
+  function tenthsFromHoursToken(token) {
+    const repaired = repairHoursToken(token);
+    if (/^\d+\.\d{1,2}$/.test(repaired)) {
+      const tenths = toTenths(repaired);
+      return tenths > 0 && tenths <= 999 ? tenths : null;
+    }
+    if (/^\d{2}$/.test(repaired)) {
+      const tenths = Number(repaired);
+      return tenths > 0 && tenths <= 99 ? tenths : null;
+    }
+    return null;
+  }
+
+  function hoursTokenFromTail(after) {
+    const source = String(after || "");
+    const decimal = source.match(/\b[\doOiIl|zZsS]+\s*\.\s*[\doOiIl|zZsS]{1,2}\b/);
+    if (decimal) {
+      const repaired = repairHoursToken(decimal[0]);
+      if (/^\d+\.\d{1,2}$/.test(repaired)) return repaired;
+    }
+    const compact = source.match(/\b\d{2}\b|\b[\doOiIl|zZsS]{2}\b/);
+    if (!compact) return "";
+    const repaired = repairHoursToken(compact[0]);
+    return /^\d{2}$/.test(repaired) ? repaired : "";
+  }
+
+  function sevenDigitArticle(line) {
+    if (/\d{9}/.test(line || "")) return "";
+    const match = String(line || "").match(/(?:^|\D)(\d{7})(?!\d)/);
+    return match ? match[1] : "";
   }
 
   function frhFromLine(line) {
-    const article = String(line || "").match(/(?:^|\D)(\d{7})(?!\d)/);
+    const normalized = normalizeOcrHours(normalizeOcrDigits(line));
+    if (/\b(?:qt|qts|gal|gals|oz|ml)\b/i.test(normalized) || /\d\s*W\s*-?\s*\d/i.test(normalized)) return null;
+    const article = sevenDigitArticle(normalized);
     if (!article) return null;
-    const after = String(line).slice(article.index + article[0].length);
-    const hours = after.match(/\b(\d+\.\d{1,2})\b/);
-    if (!hours) return null;
-    let tenths;
-    try {
-      tenths = toTenths(hours[1]);
-    } catch (error) {
-      return null;
-    }
-    if (tenths <= 0 || tenths > 999) return null;
-    return { article: article[1], tenths: tenths };
+    const at = normalized.match(/(?:^|\D)\d{7}(?!\d)/);
+    let after = normalized.slice(at.index + at[0].length);
+    const hadTech = /^\s*\d{2}\s*TN\b/i.test(after);
+    after = after.replace(/^\s*\d{2}\s*TN\b/i, " ");
+    const techThenMore = after.match(/^\s*75\b(\s+\S[\s\S]*)$/);
+    if (techThenMore) after = techThenMore[1];
+    const token = hoursTokenFromTail(after);
+    if (!token) return null;
+    if (/^[01]/.test(article) && !hadTech && !techThenMore && /^\d{2}$/.test(token) && !/\d+\.\d/.test(after)) return null;
+    const tenths = tenthsFromHoursToken(token);
+    if (tenths == null) return null;
+    return { article: article, tenths: tenths };
+  }
+
+  function textBeforeArticle(line) {
+    const match = String(line || "").match(/^(.*?)(?:^|\s)\d{7}(?!\d)/);
+    return match ? match[1].trim() : "";
+  }
+
+  function sameFrhSection(header, lead) {
+    const current = String(header || "").toUpperCase();
+    const next = String(lead || "").toUpperCase();
+    if (!current || !next) return false;
+    if (/\b(?:LABOR|RESET|DISC|CHARGE)\b/.test(next)) return true;
+    if (/INSPECTION/.test(current) && /INSPECTION/.test(next)) return true;
+    if (/ALIGN/.test(current) && /ALIGN/.test(next)) return true;
+    if (/(?:ROTAT|BALANCE)/.test(current) && /(?:ROTAT|BALANCE|TIRE)/.test(next)) return true;
+    if (/TPMS/.test(current) && /TPMS/.test(next)) return true;
+    return false;
+  }
+
+  function hoursOnlyTenths(line) {
+    const normalized = repairHoursToken(normalizeOcrHours(line).trim());
+    if (!/^\d+\.\d{1,2}$/.test(normalized) && !/^\d{2}$/.test(normalized)) return null;
+    return tenthsFromHoursToken(normalized);
   }
 
   function parseWorkOrderText(text, options) {
@@ -1311,6 +1446,7 @@
     let partsForNextJob = false;
     let sectionTenths = 0;
     let sectionArticle = "";
+    let pendingArticle = "";
     function addFluids(target, linesToRead) {
       if (!target) return;
       const found = fluidsFromLines(linesToRead);
@@ -1343,13 +1479,47 @@
           return;
         }
         const frh = frhFromLine(line);
-        if (frh && headerLocked && !(isCarCareHeader(heading) && isRotationNote(line))) {
-          sectionTenths += frh.tenths;
-          if (!sectionArticle) sectionArticle = frh.article;
+        const lead = frh ? textBeforeArticle(line) : "";
+        if (frh && lead && isFlushJobHeader(lead) && (!headerLocked || !sameFrhSection(heading, lead)) && !(headerLocked && isCarCareHeader(heading) && isRotationNote(lead))) {
+          if (heading && sectionTenths > 0) {
+            const named = nameFromHeader(heading, [], heading, sectionArticle, nameRules);
+            if (named.name) {
+              const courtesy = named.name === "Courtesy check";
+              jobs.push({
+                name: named.name,
+                tenths: sectionTenths,
+                fluids: fluidsFromLines(partLines),
+                lowConfidence: !named.confident || (sectionTenths === 1 && !courtesy),
+                sourceHeader: heading,
+                sourceArticle: sectionArticle,
+                sourceTenths: sectionTenths
+              });
+              openJob = jobs[jobs.length - 1];
+            }
+          }
+          heading = lead;
+          headerLocked = true;
+          sectionTenths = 0;
+          sectionArticle = "";
+          pendingArticle = "";
+          partLines = [];
+        }
+        const orphanHours = !frh ? hoursOnlyTenths(line) : null;
+        if ((frh || orphanHours) && headerLocked && !(isCarCareHeader(heading) && isRotationNote(line))) {
+          sectionTenths += frh ? frh.tenths : orphanHours;
+          if (frh && !sectionArticle) sectionArticle = frh.article;
+          else if (pendingArticle && !sectionArticle) sectionArticle = pendingArticle;
+          pendingArticle = "";
           partLines.push(line);
           return;
         }
-        if (!note && isFlushJobHeader(line) && !/FRH\s*HOURS/i.test(line) && !(headerLocked && isCarCareHeader(heading) && isRotationNote(line))) {
+        const bareArticle = !frh && sevenDigitArticle(line);
+        if (bareArticle && headerLocked) {
+          pendingArticle = bareArticle;
+          partLines.push(line);
+          return;
+        }
+        if (!note && isFlushJobHeader(line) && !/FRH[\s\S]{0,12}HOURS/i.test(line) && !(headerLocked && isCarCareHeader(heading) && isRotationNote(line))) {
           if (heading && sectionTenths > 0) {
             const named = nameFromHeader(heading, [], heading, sectionArticle, nameRules);
             if (named.name) {
@@ -1370,6 +1540,7 @@
           headerLocked = true;
           sectionTenths = 0;
           sectionArticle = "";
+          pendingArticle = "";
           partLines = [];
           return;
         }
@@ -1378,6 +1549,16 @@
       }
       const labor = laborNumbersFromLine(line);
       if (labor.length) {
+        const lead = leadBeforeLabor(line);
+        if (!note && lead && isFlushJobHeader(lead) && (!headerLocked || !sameNineSection(heading, lead))) {
+          if (!partsForNextJob) addFluids(openJob, partLines);
+          heading = lead;
+          block = [lead];
+          partLines = [];
+          flushLines = [];
+          partsForNextJob = true;
+          headerLocked = true;
+        }
         const before = partsForNextJob ? partLines : [];
         if (!partsForNextJob) addFluids(openJob, partLines);
         let first = null;
@@ -1506,7 +1687,7 @@
   }
 
   function ticketDraftFromReading(parsed, today) {
-    const jobs = (parsed && parsed.jobs) || [];
+    const jobs = ((parsed && parsed.jobs) || []).filter((job) => job && job.tenths > 0 && cleanText(job.name));
     if (!jobs.length) return null;
     let date = parsed.date;
     if (!parseCivilDate(date) || isFutureCivilDate(date)) date = today;
