@@ -169,10 +169,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261201r/);
-assert.match(index, /logic\.js\?v=20261201r/);
-assert.match(index, /app\.js\?v=20261201r/);
-assert.match(index, /styles\.css\?v=20261201r/);
+assert.match(index, /config\.js\?v=20261201t/);
+assert.match(index, /logic\.js\?v=20261201t/);
+assert.match(index, /app\.js\?v=20261201t/);
+assert.match(index, /styles\.css\?v=20261201t/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
 assert.match(app, /Already have an account\? Log in/);
@@ -326,6 +326,23 @@ assert.deepStrictEqual(afterLabor.jobs[0].fluids, [{ name: "0W-20 synthetic", qt
 assert.strictEqual(logic.isMissingFluidsColumn("column ticket_jobs.fluids does not exist"), true);
 assert.strictEqual(logic.isMissingFluidsColumn("Could not find the 'fluids' column of 'ticket_jobs' in the schema cache"), true);
 assert.strictEqual(logic.isMissingFluidsColumn("permission denied"), false);
+const orderJobs = [
+  { id: "a", position: 0 },
+  { id: "b", position: 1 },
+  { id: "c", position: 2 }
+];
+const writes = logic.positionWrites(orderJobs, ["c", "a", "b"]);
+const sim = new Map(orderJobs.map((job) => [job.id, job.position]));
+const taken = new Set(sim.values());
+writes.forEach((write) => {
+  const old = sim.get(write.id);
+  taken.delete(old);
+  assert.strictEqual(taken.has(write.position), false);
+  sim.set(write.id, write.position);
+  taken.add(write.position);
+});
+assert.deepStrictEqual(["c", "a", "b"].map((id, index) => sim.get(id) === index), [true, true, true]);
+assert.strictEqual(logic.positionWrites(orderJobs, ["a", "b", "c"]).length, 0);
 assert.strictEqual(logic.parseWorkOrderText("TRANSMISSION FLUID EXCHANGE\n087003251").jobs[0].name, "Transmission/CVT fluid exchange");
 const tireBlock = [
   "DOZER SNE WERT SR BOTS LL",

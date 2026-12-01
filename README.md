@@ -180,9 +180,11 @@ Sign out on a shared computer when the list is done. After the invites migration
 node logic.test.js
 ```
 
-GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201r`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
+GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201t`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
 
 A ticket that is already **Completed** can be marked **RTI** on a chosen date. Its hours then count in that RTI week, and **Undo RTI** puts them back in the completed week.
+
+Each labor line has a drag handle on the right. Hold it and drag the job up or down. The new order is saved.
 
 A job read from a photo can keep the fluids listed under it, such as **0W-20 synthetic: 5 qt**. Filters and other parts are left out. **Fluids** under that labor line opens the list. Run `supabase/migrations/20261201230000_job_fluids.sql` before saving those lines. Until that column exists, the ticket still opens and fluids stay hidden.
 

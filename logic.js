@@ -807,6 +807,38 @@
     return fluids.slice(0, 8);
   }
 
+  function positionWrites(jobs, orderedIds) {
+    const pos = new Map((jobs || []).map((job) => [job.id, job.position]));
+    const at = new Map((jobs || []).map((job) => [job.position, job.id]));
+    const occupied = new Set(pos.values());
+    let spare = null;
+    for (let slot = 49; slot >= 0; slot -= 1) {
+      if (!occupied.has(slot)) {
+        spare = slot;
+        break;
+      }
+    }
+    if (spare == null) throw new Error("Could not save the order.");
+    const writes = [];
+    function place(id, position) {
+      const old = pos.get(id);
+      if (old === position) return old;
+      writes.push({ id: id, position: position });
+      at.delete(old);
+      pos.set(id, position);
+      at.set(position, id);
+      return old;
+    }
+    (orderedIds || []).forEach((id, target) => {
+      if (pos.get(id) === target) return;
+      const occupant = at.get(target);
+      if (occupant && occupant !== id) place(occupant, spare);
+      const freed = place(id, target);
+      spare = freed;
+    });
+    return writes;
+  }
+
   function formatFluid(fluid) {
     if (!fluid || !fluid.name) return "";
     const amount = [fluid.qty, fluid.unit].filter(Boolean).join(" ");
@@ -981,6 +1013,7 @@
     parseFluidAmount,
     cleanFluids,
     formatFluid,
+    positionWrites,
     isMissingFluidsColumn,
     normalizeJobName,
     tireQtyAfterArticle,
