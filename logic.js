@@ -528,6 +528,7 @@
     { name: "Diff service", phrases: ["differential", "diff service", "diff"] },
     { name: "Vehicle inspection", phrases: ["vehicle inspection", "inspection", "multi point"] },
     { name: "Battery", phrases: ["battery"] },
+    { name: "Alignment check", phrases: ["alignment check", "align check", "check alignment", "alignment chk", "align chk"] },
     { name: "Alignment", phrases: ["alignment", "align"] },
     { name: "Wiper blades", phrases: ["wiper"] },
     { name: "Cabin air filter", phrases: ["cabin air", "cabin filter"] },
@@ -562,6 +563,26 @@
     return { name: best.name, confident: true };
   }
 
+  const ALIGNMENT_CHECK_NAME = "Alignment check";
+  const ALIGNMENT_SOLD_NAME = "Alignment (sold)";
+  const ALIGNMENT_CHECK_TENTHS = 6;
+  const ALIGNMENT_SOLD_TENTHS = 12;
+
+  function alignmentAction(job) {
+    const name = cleanText(job && job.name);
+    const tenths = jobTenths(job);
+    if (name === ALIGNMENT_SOLD_NAME) return "undo";
+    if (tenths === ALIGNMENT_CHECK_TENTHS && (name === ALIGNMENT_CHECK_NAME || name === "Alignment")) return "sell";
+    return "";
+  }
+
+  function soldAlignmentPatch(job) {
+    const action = alignmentAction(job);
+    if (action === "sell") return { name: ALIGNMENT_SOLD_NAME, tenths: ALIGNMENT_SOLD_TENTHS };
+    if (action === "undo") return { name: ALIGNMENT_CHECK_NAME, tenths: ALIGNMENT_CHECK_TENTHS };
+    return null;
+  }
+
   function friendlyJobName(heading, laborLine) {
     const fallback = String(laborLine || "").replace(/\d[\d\s-]{5,}\d/g, " ");
     const source = cleanText(heading) || cleanText(fallback);
@@ -575,6 +596,7 @@
     if (/REAR/.test(upper) && /DIFF/.test(upper)) return "Rear diff";
     if (/BRAKE\s*FLUID/.test(upper)) return "Brake fluid exchange";
     if (/INSPECTION/.test(upper)) return "Vehicle inspection";
+    if (/ALIGN/.test(upper) && /CHECK|CHK/.test(upper)) return "Alignment check";
     return titleCaseWords(source.replace(/\([^)]*\)/g, " "));
   }
 
@@ -781,6 +803,10 @@
     inviteScreen,
     parseWorkOrderText,
     normalizeJobName,
+    alignmentAction,
+    soldAlignmentPatch,
+    ALIGNMENT_CHECK_NAME,
+    ALIGNMENT_SOLD_NAME,
     mergeWorkOrders,
     ocrImageSize,
     friendlyJobName

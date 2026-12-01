@@ -460,6 +460,16 @@ html[data-screen="rows"] .pane .ticket-summary {
 
 .job-tools { grid-column: 1 / -1; }
 
+.sold-alignment {
+  grid-column: 1 / -1;
+  min-height: 44px;
+  background: var(--green);
+  color: #fff;
+  border-color: var(--green);
+}
+
+.edit-job .sold-alignment { width: 100%; }
+
 .add-job,
 .photo-box,
 .invite-row {

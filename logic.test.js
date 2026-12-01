@@ -169,10 +169,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261201j/);
-assert.match(index, /logic\.js\?v=20261201j/);
-assert.match(index, /app\.js\?v=20261201j/);
-assert.match(index, /styles\.css\?v=20261201j/);
+assert.match(index, /config\.js\?v=20261201k/);
+assert.match(index, /logic\.js\?v=20261201k/);
+assert.match(index, /app\.js\?v=20261201k/);
+assert.match(index, /styles\.css\?v=20261201k/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
 assert.match(app, /Already have an account\? Log in/);
@@ -304,6 +304,34 @@ assert.strictEqual(garbage.jobs[0].lowConfidence, true);
 const aligned = logic.parseWorkOrderText("Alignments 2\n087001111");
 assert.strictEqual(aligned.jobs[0].name, "Alignment");
 assert.strictEqual(aligned.jobs[0].tenths, 8);
+const alignCheck = logic.parseWorkOrderText("4 WHEEL AL1GNMENT CHECK\n067003355");
+assert.strictEqual(alignCheck.jobs[0].name, "Alignment check");
+assert.strictEqual(alignCheck.jobs[0].tenths, 6);
+assert.strictEqual(logic.parseWorkOrderText("ALIGN CHK\n067001111").jobs[0].name, "Alignment check");
+const checkJob = { name: "Alignment check", tenths: 6, checked: true };
+assert.strictEqual(logic.alignmentAction(checkJob), "sell");
+assert.strictEqual(logic.alignmentAction({ name: "Alignment", tenths: 6 }), "sell");
+assert.strictEqual(logic.alignmentAction({ name: "Alignment", tenths: 12 }), "");
+const sold = logic.soldAlignmentPatch(checkJob);
+assert.deepStrictEqual({ name: sold.name, tenths: sold.tenths }, { name: "Alignment (sold)", tenths: 12 });
+assert.strictEqual(checkJob.checked, true);
+const undone = logic.soldAlignmentPatch({ name: sold.name, tenths: sold.tenths, checked: true });
+assert.deepStrictEqual({ name: undone.name, tenths: undone.tenths }, { name: "Alignment check", tenths: 6 });
+const withAlign = {
+  id: "align",
+  date: "2026-12-01",
+  vehicle: "2018 Honda Civic",
+  completedAt: "2026-12-01T18:00:00.000Z",
+  jobs: [
+    { name: "Alignment check", tenths: 6, checked: true },
+    { name: "Oil change", tenths: 3, checked: true }
+  ]
+};
+assert.strictEqual(logic.ticketTenths(withAlign), 9);
+withAlign.jobs[0].name = "Alignment (sold)";
+withAlign.jobs[0].tenths = 12;
+assert.strictEqual(logic.ticketTenths(withAlign), 15);
+assert.strictEqual(logic.groupCompletedByPayWeek([withAlign])[0].totalTenths, 15);
 const battery = logic.parseWorkOrderText("Battery Test Results\n017008800");
 assert.strictEqual(battery.jobs[0].name, "Battery");
 assert.strictEqual(battery.jobs[0].tenths, 1);
