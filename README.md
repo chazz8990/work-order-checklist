@@ -180,13 +180,17 @@ Sign out on a shared computer when the list is done. After the invites migration
 node logic.test.js
 ```
 
-GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201u`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
+GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201w`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
 
 A ticket that is already **Completed** can be marked **RTI** on a chosen date. Its hours then count in that RTI week, and **Undo RTI** puts them back in the completed week.
 
 Each labor line has a drag handle on the right. Hold it and the row lifts under your finger. The other jobs slide aside, and the row drops into the new place when you let go. The new order is saved.
 
-A job read from a photo can keep the fluids listed under it, such as **0W-20 synthetic: 5 qt**. Filters and other parts are left out. **Fluids** under that labor line opens the list. Run `supabase/migrations/20261201230000_job_fluids.sql` before saving those lines. Until that column exists, the ticket still opens and fluids stay hidden.
+A job read from a photo can keep the fluids listed under it, such as **0W-20 synthetic: 5 qt**. Filters and other parts are left out. An oil change, coolant flush, transmission or CVT fluid, diff, transfer case, brake fluid, or power steering job always shows **Fluids**, even when nothing is saved yet. Open it and use **+ Add fluid** for the name, amount, and unit. Other jobs have a small **+ Fluids** link. Run `supabase/migrations/20261201230000_job_fluids.sql` before saving those lines. Until that column exists, saving fluids reports that they are not available yet.
+
+The vehicle line is read from the **Vehicle Details** block at the top right of the first photo, not from a stray number. A year such as 2025 and a known make become **2025 Subaru Crosstrek Wilderness**. If that read is unsure, the field stays filled and is marked **Check vehicle** instead of keeping a fragment like 20.
+
+A tire rotation header is named from that header. **Tire rotation w/ balance** is used when the header or any line under it says balance. **Tire rotation** has no balance, and **Tire balance** is balance alone. A tire install or package still uses **Tires** or a count such as **4 low profile tires**.
 
 **Menu** in the green bar holds **Invite someone** and **Sign out**. **Home** stays in the bar. Tap outside the menu to close it.
 

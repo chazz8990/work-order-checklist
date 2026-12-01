@@ -169,10 +169,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261201u/);
-assert.match(index, /logic\.js\?v=20261201u/);
-assert.match(index, /app\.js\?v=20261201u/);
-assert.match(index, /styles\.css\?v=20261201u/);
+assert.match(index, /config\.js\?v=20261201w/);
+assert.match(index, /logic\.js\?v=20261201w/);
+assert.match(index, /app\.js\?v=20261201w/);
+assert.match(index, /styles\.css\?v=20261201w/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
 assert.match(app, /Already have an account\? Log in/);
@@ -360,6 +360,69 @@ assert.strictEqual(logic.parseWorkOrderText("LOW PROFILE TIRE INSTALLATION 11700
 assert.strictEqual(logic.tireQtyAfterArticle("117006472 75 4 N/C", "117006472"), "4");
 assert.strictEqual(logic.tireQtyAfterArticle("117006472 35 2", "117006472"), "2");
 assert.strictEqual(logic.tireQtyAfterArticle("117006472 75", "117006472"), null);
+const rotationTicket = [
+  "TIRE ROTATION W/ LIFETIME BALANCE RECHECK N/C",
+  "LIFETIME BALANCE RECHECK 7072346",
+  "TIRE ROTATION - NO CHARGE 007001119",
+  "LIFETIME BALANCE RECHECK LABOR 057072354",
+  "COURTESY CHECK",
+  "017046930"
+].join("\n");
+const rotationJobs = logic.parseWorkOrderText(rotationTicket).jobs;
+assert.deepStrictEqual(rotationJobs.map((job) => [job.name, job.tenths]), [
+  ["Tire rotation w/ balance", 5],
+  ["Courtesy check", 1]
+]);
+assert.strictEqual(logic.parseWorkOrderText("TIRE ROTATION\n087001119").jobs[0].name, "Tire rotation");
+assert.strictEqual(logic.parseWorkOrderText("LIFETIME BALANCE RECHECK\n047072354").jobs[0].name, "Tire balance");
+assert.strictEqual(logic.parseWorkOrderText("TIRE ROTATION\nLIFETIME BALANCE RECHECK 7072346\n057072354").jobs[0].name, "Tire rotation w/ balance");
+assert.strictEqual(logic.isFluidService("Oil change"), true);
+assert.strictEqual(logic.isFluidService("Coolant flush"), true);
+assert.strictEqual(logic.isFluidService("Transmission/CVT fluid exchange"), true);
+assert.strictEqual(logic.isFluidService("Front diff service"), true);
+assert.strictEqual(logic.isFluidService("Rear diff service"), true);
+assert.strictEqual(logic.isFluidService("Transfer case service"), true);
+assert.strictEqual(logic.isFluidService("Brake fluid exchange"), true);
+assert.strictEqual(logic.isFluidService("Power steering flush"), true);
+assert.strictEqual(logic.isFluidService("Spark plugs"), false);
+assert.strictEqual(logic.isFluidService("Tires"), false);
+const crosstrekDetails = [
+  "Vehicle Detai1s:",
+  "2O25 SUBARU CROSSTREK WILDERNESS",
+  "2.5L H4 FI GAS",
+  "VIN #:",
+  "LIC #:",
+  "MILEAGE: 84000"
+].join("\n");
+assert.deepStrictEqual(logic.parseVehicleDetails(crosstrekDetails), {
+  vehicle: "2025 Subaru Crosstrek Wilderness",
+  confident: true
+});
+const eclipseDetails = [
+  "Vehic e Details",
+  "20 08 MITSUBISHI ECLIPSE GT",
+  "3.8L V6 FI GAS",
+  "VIN #:",
+  "LIC #:",
+  "MILEAGE:"
+].join("\n");
+assert.deepStrictEqual(logic.parseVehicleDetails(eclipseDetails), {
+  vehicle: "2008 Mitsubishi Eclipse GT",
+  confident: true
+});
+assert.strictEqual(logic.parseVehicleDetails("Vehicle Details:\n20 25 SUBARU CROSSTREK WILDERNESS\nVIN #:").vehicle, "2025 Subaru Crosstrek Wilderness");
+assert.strictEqual(logic.parseVehicleDetails("Vehicle Details:\n202S MITSUBISHI ECLIPSE GT\n3.8L V6 FI GAS").vehicle, "2025 Mitsubishi Eclipse GT");
+assert.strictEqual(logic.parseVehicleDetails("Vehicle Details:\n20\nVIN #:").vehicle, "");
+const unsureVehicle = logic.parseVehicleDetails("Vehicle Details:\n2025 SOMECAR CUSTOM\nVIN #:");
+assert.strictEqual(unsureVehicle.vehicle, "2025 Somecar Custom");
+assert.strictEqual(unsureVehicle.confident, false);
+assert.doesNotMatch(unsureVehicle.vehicle, /VIN|LIC|MILEAGE|84000/);
+assert.deepStrictEqual(logic.vehicleDetailCrop(4000, 3000), { x: 2000, y: 0, width: 2000, height: 750, scale: 2 });
+assert.match(app, /vehicleDetailCrop/);
+assert.match(app, /thresholdCanvas/);
+assert.match(app, /Check vehicle/);
+assert.match(app, /\+ Fluids/);
+assert.match(app, /No fluids saved/);
 assert.strictEqual(tires.jobs[0].tenths, 11);
 assert.strictEqual(tires.jobs[0].lowConfidence, false);
 const garbage = logic.parseWorkOrderText("DOZER SNE WERT SR BOTS LL\nLABOR 217003355");
