@@ -1224,14 +1224,23 @@
 
     const photoInput = el("input", {
       id: "work-order-photos",
+      class: "photo-input",
       type: "file",
       accept: "image/*",
       multiple: true
     });
+    const photoButton = el("button", {
+      type: "button",
+      class: "button-small photo-button",
+      text: "Add photos"
+    });
+    photoButton.addEventListener("click", () => {
+      photoInput.click();
+    });
     const photoBox = el("div", { class: "photo-box" }, [
       el("p", { class: "photo-title", text: "Add from photo" }),
       el("p", { class: "lede", text: "On iPhone, choose Photo Library, Take Photo, or a file. Photos stay on this device and are discarded after reading." }),
-      el("label", { class: "button-small photo-label", text: "Add photos" }, [photoInput]),
+      el("div", { class: "photo-picker" }, [photoButton, photoInput]),
       el("p", { class: "photo-progress", "data-photo-progress": "true", text: "" })
     ]);
 

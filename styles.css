@@ -345,13 +345,17 @@ h3 {
 
 .photo-title { margin: 0; font-weight: 800; }
 .photo-box .lede { margin: 0.2rem 0 0.4rem; }
-.photo-label { cursor: pointer; }
-.photo-label input {
+.photo-picker { position: relative; display: inline-block; }
+.photo-button { position: relative; z-index: 1; }
+.photo-input {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  font-size: 16px;
+  pointer-events: none;
 }
 .photo-progress:empty { display: none; }
 .photo-progress { margin: 0.4rem 0 0; font-weight: 800; }
