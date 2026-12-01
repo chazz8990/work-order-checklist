@@ -5,8 +5,8 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#e4ebf1",
-  "theme_color": "#0f3d2e",
+  "background_color": "#E6EBF1",
+  "theme_color": "#3A4654",
   "icons": [
     {
       "src": "apple-touch-icon.png",

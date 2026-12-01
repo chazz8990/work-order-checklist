@@ -1,24 +1,24 @@
 :root {
   color-scheme: light;
-  --ink: #12181f;
+  --ink: #1C2430;
   --muted: #243140;
   --line: #1c2834;
-  --green: #0f3d2e;
-  --green-dark: #0b2e22;
+  --bar: #3A4654;
+  --accent: #1F6FEB;
   --paper: #ffffff;
-  --on-green: #ffffff;
-  --page: #e4ebf1;
-  --done: #d9f2e3;
+  --on-bar: #ffffff;
+  --page: #E6EBF1;
+  --done: #E4EEFB;
   --focus: #f5c518;
-  --summary: #102033;
+  --summary: #3A4654;
   --warn: #8a5a00;
   --warn-bg: #fff6df;
   --warn-ink: #6a4300;
-  --progress: #8ee4ae;
+  --progress: #1F6FEB;
   --danger: #6b1212;
   --danger-bg: #fde8e8;
-  --hover: #f3faf6;
-  --soft: #f7faf8;
+  --hover: #F2F7FD;
+  --soft: #F5F8FB;
   --wait: #3d3420;
 }
 
@@ -77,8 +77,8 @@ button { cursor: pointer; }
     max(0.6rem, env(safe-area-inset-right, 0px))
     0.4rem
     max(0.6rem, env(safe-area-inset-left, 0px));
-  background: var(--green);
-  color: var(--on-green);
+  background: var(--bar);
+  color: var(--on-bar);
 }
 
 .brand {
@@ -87,7 +87,7 @@ button { cursor: pointer; }
   min-width: 0;
   margin: 0;
   padding: 0;
-  color: var(--on-green);
+  color: var(--on-bar);
   font-size: 1rem;
   font-weight: 800;
   letter-spacing: -0.02em;
@@ -114,7 +114,7 @@ button { cursor: pointer; }
   min-height: 32px;
   margin: 0;
   padding: 0.18rem 0.55rem;
-  color: var(--on-green);
+  color: var(--on-bar);
   background: transparent;
   border: 1px solid rgba(255, 255, 255, 0.45);
   border-radius: 999px;
@@ -128,14 +128,14 @@ button { cursor: pointer; }
 
 .top-home {
   background: transparent;
-  color: var(--on-green);
+  color: var(--on-bar);
   border-color: rgba(255, 255, 255, 0.45);
 }
 
 .top-add {
-  background: var(--paper);
-  color: var(--green);
-  border-color: var(--paper);
+  background: var(--accent);
+  color: var(--paper);
+  border-color: var(--accent);
   font-weight: 800;
 }
 
@@ -175,7 +175,7 @@ button { cursor: pointer; }
   box-sizing: border-box;
   min-height: 48px;
   padding: 0.45rem 0.75rem;
-  color: var(--green);
+  color: var(--accent);
   background: var(--paper);
   border: 2px solid var(--line);
   border-radius: 10px;
@@ -241,7 +241,7 @@ h3 {
 }
 
 .status {
-  color: var(--green);
+  color: var(--accent);
   font-weight: 800;
 }
 
@@ -260,7 +260,7 @@ h3 {
 .week-head {
   flex-wrap: wrap;
   padding-bottom: 0.4rem;
-  border-bottom: 3px solid var(--green);
+  border-bottom: 3px solid var(--accent);
   margin-bottom: 0.35rem;
 }
 
@@ -308,7 +308,7 @@ h3 {
 
 .ticket-link:visited { color: inherit; }
 
-.ticket-link:hover { border-color: var(--green); background: var(--hover); }
+.ticket-link:hover { border-color: var(--accent); background: var(--hover); }
 
 .ticket-link > * { min-width: 0; }
 
@@ -330,7 +330,7 @@ h3 {
 
 .back { margin: 0 0 0.6rem; }
 
-.back a { color: var(--green); font-weight: 800; }
+.back a { color: var(--accent); font-weight: 800; }
 
 .vehicle-title { font-weight: 800; }
 
@@ -603,7 +603,7 @@ html[data-screen="rows"] .pane .ticket-summary {
 
 .job.is-checked {
   background: var(--done);
-  border-color: var(--green);
+  border-color: var(--accent);
 }
 
 .job-check {
@@ -619,7 +619,7 @@ html[data-screen="rows"] .pane .ticket-summary {
   width: 22px;
   height: 22px;
   margin: 0;
-  accent-color: var(--green);
+  accent-color: var(--accent);
 }
 
 .job-name {
@@ -778,9 +778,9 @@ input.is-uncertain {
 .sold-alignment {
   grid-column: 1 / -1;
   min-height: 44px;
-  background: var(--green);
+  background: var(--accent);
   color: var(--paper);
-  border-color: var(--green);
+  border-color: var(--accent);
 }
 
 .edit-job .sold-alignment { width: 100%; }
@@ -882,7 +882,7 @@ input.is-uncertain {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--green);
+  color: var(--accent);
   font-weight: 800;
   text-decoration: underline;
   cursor: pointer;
@@ -934,9 +934,9 @@ input.is-uncertain {
 
 .button-primary {
   display: inline-block;
-  background: var(--green);
+  background: var(--accent);
   color: var(--paper);
-  border: 2px solid var(--green);
+  border: 2px solid var(--accent);
   padding: 0.8rem 1.1rem;
   text-decoration: none;
 }
