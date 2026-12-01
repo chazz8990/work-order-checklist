@@ -296,6 +296,105 @@
     }).join(" ");
   }
 
+  function foldToken(token) {
+    const lower = String(token || "").toLowerCase();
+    if (!/[a-z]/.test(lower)) return lower;
+    return lower.replace(/0/g, "o").replace(/1/g, "l").replace(/5/g, "s").replace(/[^a-z]/g, "");
+  }
+
+  function foldOcr(text) {
+    return String(text || "")
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+      .map(foldToken)
+      .filter(Boolean)
+      .join(" ");
+  }
+
+  function editDistance(left, right) {
+    const a = String(left);
+    const b = String(right);
+    const rows = Array.from({ length: a.length + 1 }, function () { return []; });
+    for (let i = 0; i <= a.length; i += 1) rows[i][0] = i;
+    for (let j = 0; j <= b.length; j += 1) rows[0][j] = j;
+    for (let i = 1; i <= a.length; i += 1) {
+      for (let j = 1; j <= b.length; j += 1) {
+        const cost = a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1;
+        rows[i][j] = Math.min(rows[i - 1][j] + 1, rows[i][j - 1] + 1, rows[i - 1][j - 1] + cost);
+      }
+    }
+    return rows[a.length][b.length];
+  }
+
+  function tokenAllowance(word) {
+    if (word.length <= 3) return 0;
+    if (word.length <= 6) return 1;
+    return 2;
+  }
+
+  function phraseInTokens(tokens, phrase) {
+    const words = foldOcr(phrase).split(" ").filter(Boolean);
+    if (!words.length || tokens.length < words.length) return false;
+    for (let start = 0; start <= tokens.length - words.length; start += 1) {
+      let ok = true;
+      for (let i = 0; i < words.length; i += 1) {
+        if (editDistance(tokens[start + i], words[i]) > tokenAllowance(words[i])) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return true;
+    }
+    return false;
+  }
+
+  const JOB_RULES = [
+    { name: "Brake fluid exchange", phrases: ["brake fluid"] },
+    { name: "Brakes", phrases: ["brake pad", "brake rotor", "pads and rotors", "rotors", "brake job"] },
+    { name: "Oil change", phrases: ["oil change", "oil", "lof"] },
+    { name: "Spark plugs", phrases: ["spark plug", "spark plugs"] },
+    { name: "Coolant flush", phrases: ["coolant", "antifreeze"] },
+    { name: "Transmission/CVT fluid exchange", phrases: ["cvt", "transmission"] },
+    { name: "Front diff service", phrases: ["front diff", "front differential"] },
+    { name: "Rear diff service", phrases: ["rear diff", "rear differential"] },
+    { name: "Diff service", phrases: ["differential", "diff service", "diff"] },
+    { name: "Vehicle inspection", phrases: ["vehicle inspection", "inspection", "multi point"] },
+    { name: "Battery", phrases: ["battery"] },
+    { name: "Alignment", phrases: ["alignment", "align"] },
+    { name: "Wiper blades", phrases: ["wiper"] },
+    { name: "Cabin air filter", phrases: ["cabin air", "cabin filter"] },
+    { name: "Engine air filter", phrases: ["engine air", "air filter"] },
+    { name: "Tires", phrases: ["low profile", "low pro", "tpms", "mount and balance", "mount", "balance", "tire", "tires", "lp"] }
+  ];
+
+  function tireDisplayName(tokens) {
+    const text = tokens.join(" ");
+    const count = text.match(/\b([1-9]|1[0-2])\b/);
+    const low = phraseInTokens(tokens, "low profile") || phraseInTokens(tokens, "low pro") || phraseInTokens(tokens, "lp");
+    if (count && low) return count[1] + " low profile tires";
+    if (count && (phraseInTokens(tokens, "tire") || phraseInTokens(tokens, "tires"))) return count[1] + " tires";
+    return "Tires";
+  }
+
+  function normalizeJobName(blockText, fallbackName) {
+    const tokens = foldOcr(blockText).split(" ").filter(Boolean);
+    let best = null;
+    JOB_RULES.forEach((rule) => {
+      rule.phrases.forEach((phrase) => {
+        if (!phraseInTokens(tokens, phrase)) return;
+        const score = foldOcr(phrase).length;
+        if (!best || score > best.score) best = { name: rule.name, score: score };
+      });
+    });
+    if (!best) {
+      const kept = cleanText(fallbackName) || cleanText(blockText);
+      return { name: kept, confident: false };
+    }
+    if (best.name === "Tires") return { name: tireDisplayName(tokens), confident: true };
+    return { name: best.name, confident: true };
+  }
+
   function friendlyJobName(heading, laborLine) {
     const fallback = String(laborLine || "").replace(/\d[\d\s-]{5,}\d/g, " ");
     const source = cleanText(heading) || cleanText(fallback);
@@ -387,6 +486,7 @@
     const tokens = (options && options.tokens) || [];
     const lines = String(text || "").replace(/\r/g, "").split("\n");
     let heading = "";
+    let block = [];
     let vehicle = "";
     let year = "";
     let make = "";
@@ -413,19 +513,29 @@
       if (inlineVehicle && !vehicle) vehicle = inlineVehicle;
       const labor = laborNumbersFromLine(line);
       if (labor.length) {
+        const named = normalizeJobName(block.concat(line).join(" "), friendlyJobName(heading, line));
         labor.forEach((item) => {
-          const name = friendlyJobName(heading, line);
-          if (!name) return;
+          if (!named.name) return;
           const confidence = confidenceForDigits(tokens, item.digits);
           jobs.push({
-            name,
+            name: named.name,
             tenths: item.tenths,
-            lowConfidence: confidence != null && confidence < LOW_CONFIDENCE
+            lowConfidence: !named.confident || item.tenths === 1 || (confidence != null && confidence < LOW_CONFIDENCE)
           });
         });
         return;
       }
-      if (isSectionHeading(line)) heading = line;
+      if (isSectionHeading(line)) {
+        const strong = /OIL\s*CHANGE|SPARK|COOLANT|CVT|TRANSMISSION|DIFF|BRAKE|INSPECTION|TIRE|BATTERY|ALIGNMENT|WIPER|FILTER/.test(line.toUpperCase());
+        if (strong || block.length === 0) {
+          heading = line;
+          block = [line];
+        } else {
+          block.push(line);
+        }
+        return;
+      }
+      block.push(line);
     });
     if (!vehicle && year && make && model) {
       vehicle = year + " " + titleCaseWords(make + " " + model);
@@ -488,6 +598,7 @@
     createInviteCode,
     inviteLink,
     parseWorkOrderText,
+    normalizeJobName,
     mergeWorkOrders,
     ocrImageSize,
     friendlyJobName

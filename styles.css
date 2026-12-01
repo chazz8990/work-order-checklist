@@ -227,16 +227,73 @@ h3 {
   margin: 0.15rem 0;
 }
 
-.ticket-total {
-  margin: 0.45rem 0 0.65rem;
-  padding: 0.55rem 0.8rem;
+.ticket-summary {
+  position: sticky;
+  top: calc(var(--topbar-height, 4.5rem) + 0.35rem);
+  z-index: 1;
+  margin: 0.4rem 0 0.7rem;
+  padding: 0.65rem 0.75rem 0.55rem;
   background: #102033;
   color: #fff;
-  border-radius: 10px;
-  font-size: 1.35rem;
+  border-radius: 12px;
+}
+
+.summary-figures {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.summary-num {
+  display: block;
+  font-size: 1.7rem;
   font-weight: 800;
-  line-height: 1.2;
+  line-height: 1.05;
   font-variant-numeric: tabular-nums;
+}
+
+.summary-label {
+  display: block;
+  margin-top: 0.1rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.summary-track {
+  margin-top: 0.5rem;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.summary-fill {
+  height: 100%;
+  width: 0;
+  background: #8ee4ae;
+}
+
+.week-spotlight {
+  margin: 0 0 1rem;
+  padding: 0.75rem 0.9rem;
+  background: #102033;
+  color: #fff;
+  border-radius: 12px;
+}
+
+.spotlight-label { margin: 0; font-weight: 700; }
+
+.spotlight-hours {
+  margin: 0.15rem 0 0;
+  font-size: 1.8rem;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-screen="columns"] .pane .ticket-summary,
+html[data-screen="rows"] .pane .ticket-summary {
+  top: 0;
 }
 
 .ticket-id,
