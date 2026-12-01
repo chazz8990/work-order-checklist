@@ -153,6 +153,63 @@
     return date + "-" + slug;
   }
 
+  function payWeekForInstant(instant) {
+    const date = instant instanceof Date ? instant : new Date(instant);
+    if (Number.isNaN(date.getTime())) return null;
+    const day = chicagoDate(date);
+    const sunday = payWeekSunday(day);
+    return { date: day, sunday, label: formatPayWeekLabel(sunday) };
+  }
+
+  function isTicketOpen(ticket) {
+    return !ticket.jobs.length || ticket.jobs.some((job) => !job.checked);
+  }
+
+  function openTenths(tickets) {
+    return (tickets || []).reduce((sum, ticket) => {
+      if (!isTicketOpen(ticket)) return sum;
+      return sum + ticket.jobs.reduce((inner, job) => inner + (job.checked ? 0 : jobTenths(job)), 0);
+    }, 0);
+  }
+
+  function openTickets(tickets) {
+    return (tickets || []).filter(isTicketOpen).slice().sort((a, b) => {
+      return b.date.localeCompare(a.date) || a.vehicle.localeCompare(b.vehicle);
+    });
+  }
+
+  function groupDoneByPayWeek(tickets) {
+    const bySunday = new Map();
+    (tickets || []).forEach((ticket) => {
+      const portions = new Map();
+      ticket.jobs.forEach((job) => {
+        if (!job.checked || !job.checkedAt) return;
+        const week = payWeekForInstant(job.checkedAt);
+        if (!week) return;
+        portions.set(week.sunday, (portions.get(week.sunday) || 0) + jobTenths(job));
+      });
+      portions.forEach((tenths, sunday) => {
+        if (!bySunday.has(sunday)) {
+          bySunday.set(sunday, {
+            sunday,
+            label: formatPayWeekLabel(sunday),
+            totalTenths: 0,
+            tickets: []
+          });
+        }
+        const bucket = bySunday.get(sunday);
+        bucket.totalTenths += tenths;
+        bucket.tickets.push({ ticket, weekTenths: tenths });
+      });
+    });
+    const weeks = [...bySunday.values()];
+    weeks.forEach((week) => {
+      week.tickets.sort((a, b) => b.ticket.date.localeCompare(a.ticket.date) || a.ticket.vehicle.localeCompare(b.ticket.vehicle));
+    });
+    weeks.sort((a, b) => b.sunday.localeCompare(a.sunday));
+    return weeks;
+  }
+
   function groupByPayWeek(tickets) {
     const bySunday = new Map();
     for (const ticket of tickets) {
@@ -587,6 +644,11 @@
     slugifyVehicle,
     ticketId,
     groupByPayWeek,
+    payWeekForInstant,
+    isTicketOpen,
+    openTenths,
+    openTickets,
+    groupDoneByPayWeek,
     configProblem,
     isConfigured,
     SITE_URL,
