@@ -168,6 +168,8 @@
       date,
       vehicle: row.vehicle,
       completedAt: row.completed_at || null,
+      pausedAt: row.paused_at || null,
+      rtiAt: row.rti_at || null,
       jobs
     };
   }
@@ -204,7 +206,7 @@
       async listTickets() {
         const { data, error } = await client
           .from("tickets")
-          .select("id, ticket_date, vehicle, completed_at, ticket_jobs (id, position, name, hours, checked, checked_at)")
+          .select("id, ticket_date, vehicle, completed_at, paused_at, rti_at, ticket_jobs (id, position, name, hours, checked, checked_at)")
           .order("ticket_date", { ascending: false });
         if (error) throw asError(error);
         return (data || []).map(normalizeTicket);
@@ -220,6 +222,19 @@
           .select("id");
         if (error) throw asError(error);
         if (!data || data.length === 0) throw new Error("Could not save the check.");
+      },
+      async patchTicket(ticketId, fields) {
+        const patch = {};
+        if (Object.prototype.hasOwnProperty.call(fields, "completedAt")) patch.completed_at = fields.completedAt || null;
+        if (Object.prototype.hasOwnProperty.call(fields, "pausedAt")) patch.paused_at = fields.pausedAt || null;
+        if (Object.prototype.hasOwnProperty.call(fields, "rtiAt")) patch.rti_at = fields.rtiAt || null;
+        const { data, error } = await client
+          .from("tickets")
+          .update(patch)
+          .eq("id", ticketId)
+          .select("id");
+        if (error) throw asError(error);
+        if (!data || data.length === 0) throw new Error("Could not update the ticket.");
       },
       async setTicketCompleted(ticketId, completedAt) {
         const { data, error } = await client
@@ -351,7 +366,9 @@
           user_id: userId,
           ticket_date: input.date,
           vehicle: input.vehicle,
-          completed_at: input.completedAt || null
+          completed_at: input.completedAt || null,
+          paused_at: null,
+          rti_at: input.rtiAt || null
         });
         if (ticketError) throw asError(ticketError);
 
@@ -361,8 +378,8 @@
           position,
           name: job.name,
           hours: Logic.formatHours(job.tenths),
-          checked: Boolean(input.completedAt),
-          checked_at: input.completedAt || null
+          checked: Boolean(input.completedAt || input.rtiAt),
+          checked_at: input.rtiAt || input.completedAt || null
         }));
 
         const { data: jobRows, error: jobError } = await client
@@ -380,6 +397,8 @@
           ticket_date: input.date,
           vehicle: input.vehicle,
           completed_at: input.completedAt || null,
+          paused_at: null,
+          rti_at: input.rtiAt || null,
           ticket_jobs: jobRows
         });
       },
@@ -721,7 +740,7 @@
         el("h1", { text: "Tickets" }),
         el("p", {
           class: "lede",
-          text: "Hours count in the week a ticket is marked complete. Open tickets stay here until then."
+          text: "Paid hours count once: the RTI week if it is marked RTI, otherwise the week it is completed. Waiting for pickup does not count."
         })
       ])
     ];
@@ -730,6 +749,7 @@
       blocks.push(el("a", { class: "button-primary", href: "#new", text: "Add ticket" }));
       return blocks;
     }
+    const paid = new Map(Logic.paidWeeks(state.tickets).map((week) => [week.sunday, week]));
     const open = Logic.openTickets(state.tickets);
     blocks.push(el("div", { class: "week-spotlight" }, [
       el("p", { class: "spotlight-label", text: "Open" }),
@@ -741,28 +761,48 @@
           el("h2", { text: "Open tickets" })
         ])
       ]);
-      open.forEach((ticket) => {
-        section.append(historyTicketLink(ticket));
-      });
+      open.forEach((ticket) => section.append(historyTicketLink(ticket)));
       blocks.push(section);
     }
-    const doneWeeks = Logic.groupCompletedByPayWeek(state.tickets);
-    if (doneWeeks.length) {
-      blocks.push(el("h2", { class: "section-title", text: "Completed" }));
+    const waiting = Logic.waitingTickets(state.tickets);
+    blocks.push(el("div", { class: "week-spotlight week-spotlight-wait" }, [
+      el("p", { class: "spotlight-label", text: "Waiting" }),
+      el("p", { class: "spotlight-hours", text: Logic.formatHours(Logic.waitingTenths(state.tickets)) + " hrs" })
+    ]));
+    if (waiting.length) {
+      const section = el("section", { class: "week" }, [
+        el("header", { class: "week-head" }, [
+          el("h2", { text: "Waiting for pickup" }),
+          el("p", { class: "week-total", text: Logic.formatHours(Logic.waitingTenths(state.tickets)) + " hrs waiting" })
+        ])
+      ]);
+      waiting.forEach((ticket) => section.append(historyTicketLink(ticket)));
+      blocks.push(section);
     }
-    for (const week of doneWeeks) {
+    appendPaidSections(blocks, "RTI", Logic.groupRtiByPayWeek(state.tickets), paid, "RTI");
+    appendPaidSections(blocks, "Completed", Logic.groupCompletedByPayWeek(state.tickets), paid, "Completed");
+    return blocks;
+  }
+
+  function appendPaidSections(blocks, title, weeks, paid, kindLabel) {
+    if (!weeks.length) return;
+    blocks.push(el("h2", { class: "section-title", text: title }));
+    weeks.forEach((week) => {
+      const totals = paid.get(week.sunday) || { paidTenths: week.totalTenths, completedTenths: 0, rtiTenths: 0 };
       const section = el("section", { class: "week" }, [
         el("header", { class: "week-head" }, [
           el("h2", { text: week.label }),
-          el("p", { class: "week-total", text: "Completed " + Logic.formatHours(week.totalTenths) + " hrs" })
+          el("p", { class: "week-total", text: "Paid " + Logic.formatHours(totals.paidTenths) + " hrs" }),
+          el("p", {
+            class: "week-break",
+            text: "Completed " + Logic.formatHours(totals.completedTenths) + " · RTI " + Logic.formatHours(totals.rtiTenths)
+          }),
+          el("p", { class: "week-total", text: kindLabel + " " + Logic.formatHours(week.totalTenths) + " hrs" })
         ])
       ]);
-      week.tickets.forEach((ticket) => {
-        section.append(historyTicketLink(ticket));
-      });
+      week.tickets.forEach((ticket) => section.append(historyTicketLink(ticket)));
       blocks.push(section);
-    }
-    return blocks;
+    });
   }
 
   function drawHistory() {
@@ -806,23 +846,86 @@
     });
   }
 
-  async function persistCompleted(ticket, completedAt) {
+  function askChoice(message, choices) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const buttons = choices.map((choice) => {
+        const button = el("button", {
+          type: "button",
+          class: choice.secondary ? "text-button auth-switch" : (choice.primary ? "button-primary" : "button-small"),
+          text: choice.label
+        });
+        button.addEventListener("click", () => finish(choice.id));
+        return button;
+      });
+      const dialog = el("div", {
+        class: "confirm-layer",
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-label": message
+      }, [
+        el("div", { class: "confirm-card" }, [
+          el("p", { text: message }),
+          el("div", { class: "confirm-actions" }, buttons)
+        ])
+      ]);
+      function finish(value) {
+        if (settled) return;
+        settled = true;
+        dialog.remove();
+        resolve(value);
+      }
+      dialog.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") finish("later");
+      });
+      document.body.append(dialog);
+      if (buttons[0]) buttons[0].focus();
+    });
+  }
+
+  async function offerFinish(ticket) {
+    if (!allJobsChecked(ticket) || Logic.ticketList(ticket) !== "open") return;
+    const choice = await askChoice("All jobs checked.", [
+      { id: "complete", label: "Complete", primary: true },
+      { id: "waiting", label: "Waiting for pickup" },
+      { id: "rti", label: "RTI" },
+      { id: "later", label: "Not now", secondary: true }
+    ]);
+    const now = new Date().toISOString();
+    if (choice === "complete") await persistFlags(ticket, { completedAt: now });
+    if (choice === "waiting") await persistFlags(ticket, { pausedAt: now });
+    if (choice === "rti") await persistFlags(ticket, { rtiAt: now });
+  }
+
+  async function persistFlags(ticket, fields) {
     const current = state.tickets.find((item) => item.id === ticket.id) || ticket;
-    const previous = current.completedAt || null;
-    current.completedAt = completedAt || null;
+    const previous = {
+      completedAt: current.completedAt || null,
+      pausedAt: current.pausedAt || null,
+      rtiAt: current.rtiAt || null
+    };
+    if (Object.prototype.hasOwnProperty.call(fields, "completedAt")) current.completedAt = fields.completedAt || null;
+    if (Object.prototype.hasOwnProperty.call(fields, "pausedAt")) current.pausedAt = fields.pausedAt || null;
+    if (Object.prototype.hasOwnProperty.call(fields, "rtiAt")) current.rtiAt = fields.rtiAt || null;
     noteLocalEdit();
     setStatus("Saving…");
     try {
-      await state.api.setTicketCompleted(current.id, current.completedAt);
+      await state.api.patchTicket(current.id, fields);
       setStatus("Saved");
       setError("");
       return true;
     } catch (error) {
-      current.completedAt = previous;
+      current.completedAt = previous.completedAt;
+      current.pausedAt = previous.pausedAt;
+      current.rtiAt = previous.rtiAt;
       setStatus("");
       setError(error.message || "Could not update the ticket.");
       return false;
     }
+  }
+
+  function persistCompleted(ticket, completedAt) {
+    return persistFlags(ticket, { completedAt: completedAt || null });
   }
 
   function paintText(selector, text) {
@@ -868,20 +971,31 @@
     if (box) box.checked = checked;
   }
 
-  async function saveCheck(ticket, job, next, row) {
-    if (!next && ticket.completedAt) {
+  async function undoPayState(ticket) {
+    if (ticket.rtiAt) {
+      const undo = await askConfirm("This ticket is RTI. Undo RTI?");
+      if (!undo) return false;
+      const cleared = await persistFlags(ticket, { rtiAt: null });
+      if (!cleared) return false;
+    }
+    if (ticket.completedAt) {
       const reopen = await askConfirm("This ticket is complete. Reopen it?");
-      if (!reopen) {
-        restoreCheckBox(row, true);
-        return;
-      }
+      if (!reopen) return false;
       const reopened = await persistCompleted(ticket, null);
-      if (!reopened) {
+      if (!reopened) return false;
+    }
+    return true;
+  }
+
+  async function saveCheck(ticket, job, next, row) {
+    if (!next && (ticket.rtiAt || ticket.completedAt)) {
+      const cleared = await undoPayState(ticket);
+      if (!cleared) {
         restoreCheckBox(row, true);
         return;
       }
     }
-    const finishing = next && !ticket.completedAt && ticket.jobs.length > 0 && ticket.jobs.every((item) => item === job || item.checked);
+    const finishing = next && Logic.ticketList(ticket) === "open" && ticket.jobs.length > 0 && ticket.jobs.every((item) => item === job || item.checked);
     const seq = (inflight.get(job.id) || 0) + 1;
     inflight.set(job.id, seq);
     noteLocalEdit();
@@ -908,11 +1022,8 @@
     } finally {
       if (inflight.get(job.id) === seq) inflight.delete(job.id);
     }
-    if (saved && finishing && allJobsChecked(ticket) && !ticket.completedAt) {
-      const complete = await askConfirm("All jobs checked. Mark this ticket complete?");
-      if (complete && allJobsChecked(ticket) && !ticket.completedAt) {
-        await persistCompleted(ticket, new Date().toISOString());
-      }
+    if (saved && finishing && allJobsChecked(ticket) && Logic.ticketList(ticket) === "open") {
+      await offerFinish(ticket);
       render();
     } else if (saved && !next) {
       render();
@@ -922,20 +1033,13 @@
   async function uncheckAll(ticket) {
     if (state.saving) return;
     if (ticket.jobs.every((job) => !job.checked)) return;
-    const previousCompleted = ticket.completedAt || null;
-    if (previousCompleted) {
-      const reopen = await askConfirm("This ticket is complete. Reopen it?");
-      if (!reopen) return;
+    const previousFlags = { rtiAt: ticket.rtiAt || null, completedAt: ticket.completedAt || null };
+    if (previousFlags.rtiAt || previousFlags.completedAt) {
+      const cleared = await undoPayState(ticket);
+      if (!cleared) return;
     }
     const previous = ticket.jobs.map((job) => ({ checked: job.checked, checkedAt: job.checkedAt || null }));
     state.saving = true;
-    if (previousCompleted) {
-      const reopened = await persistCompleted(ticket, null);
-      if (!reopened) {
-        state.saving = false;
-        return;
-      }
-    }
     noteLocalEdit();
     for (const job of ticket.jobs) {
       job.checked = false;
@@ -953,10 +1057,11 @@
         job.checked = previous[index].checked;
         job.checkedAt = previous[index].checkedAt;
       });
-      if (previousCompleted) {
-        ticket.completedAt = previousCompleted;
+      if (previousFlags.rtiAt || previousFlags.completedAt) {
+        ticket.rtiAt = previousFlags.rtiAt;
+        ticket.completedAt = previousFlags.completedAt;
         try {
-          await state.api.setTicketCompleted(ticket.id, previousCompleted);
+          await state.api.patchTicket(ticket.id, previousFlags);
         } catch (restoreError) {
           setError(restoreError.message || "Could not restore the ticket.");
         }
@@ -1143,7 +1248,7 @@
   async function removeJob(ticket, job) {
     if (state.saving) return;
     if (!window.confirm("Delete this job?")) return;
-    const finishing = !ticket.completedAt && ticket.jobs.some((item) => item.id !== job.id) && ticket.jobs.every((item) => item.id === job.id || item.checked);
+    const finishing = Logic.ticketList(ticket) === "open" && ticket.jobs.some((item) => item.id !== job.id) && ticket.jobs.every((item) => item.id === job.id || item.checked);
     state.saving = true;
     noteLocalEdit();
     setStatus("Saving…");
@@ -1152,11 +1257,8 @@
       ticket.jobs = ticket.jobs.filter((item) => item.id !== job.id);
       state.saving = false;
       setStatus("Saved");
-      if (finishing && allJobsChecked(ticket) && !ticket.completedAt) {
-        const complete = await askConfirm("All jobs checked. Mark this ticket complete?");
-        if (complete && allJobsChecked(ticket) && !ticket.completedAt) {
-          await persistCompleted(ticket, new Date().toISOString());
-        }
+      if (finishing && allJobsChecked(ticket) && Logic.ticketList(ticket) === "open") {
+        await offerFinish(ticket);
       }
       render();
     } catch (error) {
@@ -1178,11 +1280,9 @@
       return;
     }
     const position = ticket.jobs.reduce((max, job) => Math.max(max, job.position || 0), -1) + 1;
-    if (ticket.completedAt) {
-      const reopen = await askConfirm("This ticket is complete. Reopen it?");
-      if (!reopen) return;
-      const reopened = await persistCompleted(ticket, null);
-      if (!reopened) return;
+    if (ticket.rtiAt || ticket.completedAt) {
+      const cleared = await undoPayState(ticket);
+      if (!cleared) return;
     }
     state.saving = true;
     noteLocalEdit();
@@ -1199,6 +1299,57 @@
       setStatus("");
       setError(error.message || "Could not add the job.");
     }
+  }
+
+  function rtiLine(ticket) {
+    try {
+      const day = Logic.chicagoDate(new Date(ticket.rtiAt));
+      return "RTI · " + Logic.formatShortDate(day);
+    } catch (error) {
+      return "RTI";
+    }
+  }
+
+  function flagButton(label, className, ticket, build) {
+    return el("button", {
+      type: "button",
+      class: className,
+      text: label,
+      onclick: async () => {
+        if (state.saving) return;
+        state.saving = true;
+        const fields = typeof build === "function" ? build() : build;
+        const ok = await persistFlags(ticket, fields);
+        state.saving = false;
+        if (ok) render();
+      }
+    });
+  }
+
+  function statusButtons(ticket) {
+    const now = () => new Date().toISOString();
+    const list = Logic.ticketList(ticket);
+    const buttons = [];
+    if (list === "open" && allJobsChecked(ticket)) {
+      buttons.push(flagButton("Complete", "button-primary", ticket, () => ({ completedAt: now() })));
+      buttons.push(flagButton("Waiting for pickup", "button-small", ticket, () => ({ pausedAt: now() })));
+      buttons.push(flagButton("RTI", "button-small", ticket, () => ({ rtiAt: now() })));
+    }
+    if (list === "waiting") {
+      buttons.push(flagButton("Picked up", "button-primary", ticket, () => ({ completedAt: now() })));
+      buttons.push(flagButton("RTI", "button-small", ticket, () => ({ rtiAt: now() })));
+      buttons.push(flagButton("Resume", "button-small", ticket, { pausedAt: null }));
+    }
+    if (list === "rti") {
+      buttons.push(flagButton("Undo RTI", "button-small", ticket, { rtiAt: null }));
+      if (!ticket.completedAt) {
+        buttons.push(flagButton("Picked up", "button-small", ticket, () => ({ completedAt: now() })));
+      }
+    }
+    if (list === "completed") {
+      buttons.push(flagButton("Reopen", "button-small", ticket, { completedAt: null }));
+    }
+    return buttons;
   }
 
   function completedLine(ticket) {
@@ -1356,8 +1507,9 @@
     const summary = el("div", {
       class: "ticket-summary",
       role: "status",
-      "aria-label": "Total " + Logic.formatHours(total) + " hours. Done " + Logic.formatHours(done) + ". Left " + Logic.formatHours(total - done) + "."
+      "aria-label": Logic.statusLabel(ticket) + ". Total " + Logic.formatHours(total) + " hours. Done " + Logic.formatHours(done) + ". Left " + Logic.formatHours(total - done) + "."
     }, [
+      el("p", { class: "status-badge", text: Logic.statusLabel(ticket) }),
       el("div", { class: "summary-figures" }, [
         el("div", {}, [
           el("span", { class: "summary-num", "data-total": "true", text: Logic.formatHours(total) }),
@@ -1381,34 +1533,12 @@
       summary,
       el("p", { class: "progress", "data-progress": "true", text: Logic.progressLabel(ticket) }),
       ticket.completedAt ? el("p", { class: "progress", text: completedLine(ticket) }) : null,
-      ticket.completedAt ? completedDateEditor(ticket) : null,
+      ticket.rtiAt ? el("p", { class: "progress", text: rtiLine(ticket) }) : null,
+      Logic.ticketList(ticket) === "completed" ? completedDateEditor(ticket) : null,
       el("p", { class: "ticket-id", text: "#" + ticket.id }),
       ...rows,
       el("div", { class: "ticket-actions" }, [
-        ticket.completedAt ? el("button", {
-          type: "button",
-          class: "button-small",
-          text: "Reopen",
-          onclick: async () => {
-            if (state.saving) return;
-            state.saving = true;
-            const ok = await persistCompleted(ticket, null);
-            state.saving = false;
-            if (ok) render();
-          }
-        }) : null,
-        !ticket.completedAt && allJobsChecked(ticket) ? el("button", {
-          type: "button",
-          class: "button-primary",
-          text: "Mark complete",
-          onclick: async () => {
-            if (state.saving) return;
-            state.saving = true;
-            const ok = await persistCompleted(ticket, new Date().toISOString());
-            state.saving = false;
-            if (ok) render();
-          }
-        }) : null,
+        ...statusButtons(ticket),
         el("button", {
           type: "button",
           class: "button-small",
@@ -1545,21 +1675,37 @@
       el("span", { text: "Completed on" }),
       completedInput
     ]);
-    let ticketDateSnapshot = dateInput.value;
-    alreadyInput.addEventListener("change", () => {
-      const on = alreadyInput.checked;
-      completedField.hidden = !on;
-      if (on) {
-        completedField.removeAttribute("hidden");
-        if (!completedInput.value) completedInput.value = dateInput.value;
-        completedInput.max = Logic.chicagoDate(new Date());
-      } else {
-        completedField.setAttribute("hidden", "");
-      }
+    const rtiBox = el("input", { id: "rti-backdate", type: "checkbox" });
+    const rtiInput = el("input", {
+      id: "rti-on",
+      type: "date",
+      value: dateInput.value,
+      max: Logic.chicagoDate(new Date())
     });
+    const rtiField = el("label", { class: "field completed-on", hidden: true }, [
+      el("span", { text: "RTI on" }),
+      rtiInput
+    ]);
+    let ticketDateSnapshot = dateInput.value;
+    function showDateField(box, field, input) {
+      const on = box.checked;
+      field.hidden = !on;
+      if (on) {
+        field.removeAttribute("hidden");
+        if (!input.value) input.value = dateInput.value;
+        input.max = Logic.chicagoDate(new Date());
+      } else {
+        field.setAttribute("hidden", "");
+      }
+    }
+    alreadyInput.addEventListener("change", () => showDateField(alreadyInput, completedField, completedInput));
+    rtiBox.addEventListener("change", () => showDateField(rtiBox, rtiField, rtiInput));
     dateInput.addEventListener("change", () => {
       if (alreadyInput.checked && (!completedInput.value || completedInput.value === ticketDateSnapshot)) {
         completedInput.value = dateInput.value;
+      }
+      if (rtiBox.checked && (!rtiInput.value || rtiInput.value === ticketDateSnapshot)) {
+        rtiInput.value = dateInput.value;
       }
       ticketDateSnapshot = dateInput.value;
     });
@@ -1710,6 +1856,11 @@
         el("span", { text: "Already completed" })
       ]),
       completedField,
+      el("label", { class: "check-field" }, [
+        rtiBox,
+        el("span", { text: "RTI" })
+      ]),
+      rtiField,
       el("fieldset", { class: "jobs-editor" }, [
         el("legend", { text: "Jobs" }),
         list,
@@ -1803,11 +1954,24 @@
         }
         completedAt = Logic.chicagoNoon(doneOn);
       }
+      let rtiAt = null;
+      if (rtiBox.checked) {
+        const rtiOn = rtiInput.value;
+        if (!Logic.parseCivilDate(rtiOn)) {
+          setError("Enter the RTI date.");
+          return;
+        }
+        if (Logic.isFutureCivilDate(rtiOn)) {
+          setError("RTI date can't be in the future.");
+          return;
+        }
+        rtiAt = Logic.chicagoNoon(rtiOn);
+      }
       state.saving = true;
       submit.disabled = true;
       setStatus("Saving…");
       try {
-        const created = await state.api.createTicket({ id, date, vehicle, jobs, completedAt });
+        const created = await state.api.createTicket({ id, date, vehicle, jobs, completedAt, rtiAt });
         noteLocalEdit();
         state.tickets = [created, ...state.tickets.filter((ticket) => ticket.id !== created.id)];
         state.saving = false;
