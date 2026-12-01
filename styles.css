@@ -607,7 +607,6 @@ html[data-screen="rows"] .pane .ticket-summary {
 }
 
 .job-tools,
-.add-job,
 .photo-box,
 .invite-row {
   display: flex;
@@ -733,7 +732,6 @@ input.is-uncertain {
 
 .edit-job .sold-alignment { width: 100%; }
 
-.add-job,
 .photo-box,
 .invite-row {
   margin: 0.8rem 0;
@@ -743,8 +741,60 @@ input.is-uncertain {
   border-radius: 12px;
 }
 
-.add-job { display: grid; grid-template-columns: 1fr 7rem auto; }
-.add-job h2 { grid-column: 1 / -1; margin: 0; font-size: 1.05rem; }
+.add-job {
+  display: block;
+  margin: 0.9rem 0 0.2rem;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+.add-job-disclosure summary {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.2rem 0.8rem;
+  background: #fff;
+  border: 1px solid rgba(28, 40, 52, 0.28);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 700;
+  list-style: none;
+  cursor: pointer;
+}
+
+.add-job-disclosure:not([open]) > :not(summary) { display: none; }
+
+.add-job-disclosure summary::-webkit-details-marker { display: none; }
+.add-job-disclosure summary::marker { content: ""; }
+
+.add-job-label { min-width: 0; }
+
+.add-job-chevron {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  transition: transform 180ms ease;
+}
+
+.add-job-disclosure[open] .add-job-chevron { transform: rotate(180deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .add-job-chevron { transition: none; }
+}
+
+.add-job-fields {
+  display: grid;
+  grid-template-columns: 1fr 7rem auto;
+  gap: 0.45rem;
+  align-items: center;
+  margin-top: 0.55rem;
+}
 
 .photo-title { margin: 0; font-weight: 800; }
 .photo-box .lede { margin: 0.2rem 0 0.4rem; }
@@ -945,7 +995,7 @@ input.is-uncertain {
   .totals { align-items: flex-start; }
   .ticket-link { grid-template-columns: 1fr; }
   .ticket-link .hrs { grid-column: 1; grid-row: auto; }
-  .add-job { grid-template-columns: 1fr; }
+  .add-job-fields { grid-template-columns: 1fr; }
 }
 
 .wrap { padding-bottom: max(3rem, calc(env(safe-area-inset-bottom) + 1.5rem)); }

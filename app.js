@@ -440,6 +440,20 @@
         if (error) throw asError(error);
         if (!data || data.length === 0) throw new Error("Could not delete the job.");
       },
+      async deleteTicket(ticketId) {
+        const { error: jobError } = await client
+          .from("ticket_jobs")
+          .delete()
+          .eq("ticket_id", ticketId);
+        if (jobError) throw asError(jobError);
+        const { data, error } = await client
+          .from("tickets")
+          .delete()
+          .eq("id", ticketId)
+          .select("id");
+        if (error) throw asError(error);
+        if (!data || data.length === 0) throw new Error("Could not delete the ticket.");
+      },
       async resetPassword(email) {
         const { error } = await client.auth.resetPasswordForEmail(String(email).trim(), {
           redirectTo: Logic.SITE_URL
@@ -1626,6 +1640,29 @@
     input.addEventListener("blur", () => commit());
   }
 
+  async function deleteTicket(ticket) {
+    if (state.saving) return;
+    const yes = await askConfirm("Delete this ticket and its jobs?");
+    if (!yes) return;
+    state.saving = true;
+    noteLocalEdit();
+    setStatus("Saving…");
+    try {
+      await state.api.deleteTicket(ticket.id);
+      state.tickets = state.tickets.filter((item) => item.id !== ticket.id);
+      state.saving = false;
+      setStatus("Deleted");
+      setError("");
+      if (location.hash) location.hash = "";
+      else render();
+    } catch (error) {
+      state.saving = false;
+      setStatus("");
+      setError(error.message || "Could not delete the ticket.");
+      render();
+    }
+  }
+
   async function removeJob(ticket, job) {
     if (state.saving) return;
     if (!window.confirm("Delete this job?")) return;
@@ -2220,20 +2257,39 @@
       placeholder: "0.0",
       "aria-label": "New job hours"
     });
+    const addChevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    addChevron.setAttribute("class", "add-job-chevron");
+    addChevron.setAttribute("viewBox", "0 0 20 20");
+    addChevron.setAttribute("aria-hidden", "true");
+    const addMark = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    addMark.setAttribute("d", "M5 7.5 10 12.5 15 7.5");
+    addMark.setAttribute("fill", "none");
+    addMark.setAttribute("stroke", "currentColor");
+    addMark.setAttribute("stroke-width", "2.4");
+    addMark.setAttribute("stroke-linecap", "round");
+    addMark.setAttribute("stroke-linejoin", "round");
+    addChevron.append(addMark);
     const addJobForm = el("form", { id: "add-job-form", class: "add-job" }, [
-      el("h2", { text: "Add a job" }),
-      newName,
-      newHours,
-      el("button", { class: "button-primary", type: "submit", text: "Add job" }),
-      el("button", {
-        type: "button",
-        class: "text-button add-photo-link",
-        text: "Add photo",
-        onclick: (event) => {
-          event.preventDefault();
-          openPhotoChoices(ticket);
-        }
-      })
+      el("details", { class: "add-job-disclosure" }, [
+        el("summary", {}, [
+          el("span", { class: "add-job-label", text: "Add job" }),
+          addChevron
+        ]),
+        el("div", { class: "add-job-fields" }, [
+          newName,
+          newHours,
+          el("button", { class: "button-primary", type: "submit", text: "Add job" }),
+          el("button", {
+            type: "button",
+            class: "text-button add-photo-link",
+            text: "Add photo",
+            onclick: (event) => {
+              event.preventDefault();
+              openPhotoChoices(ticket);
+            }
+          })
+        ])
+      ])
     ]);
     addJobForm.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -2282,6 +2338,12 @@
           class: "button-small",
           text: "Uncheck all",
           onclick: () => uncheckAll(ticket)
+        }),
+        el("button", {
+          type: "button",
+          class: "button-small",
+          text: "Delete ticket",
+          onclick: () => deleteTicket(ticket)
         })
       ]),
       addJobForm
@@ -2356,6 +2418,114 @@
     context.putImageData(image, 0, 0);
   }
 
+  function rotateCanvas(source, degrees) {
+    if (!degrees) return source;
+    const rad = degrees * Math.PI / 180;
+    const width = source.width;
+    const height = source.height;
+    const cos = Math.abs(Math.cos(rad));
+    const sin = Math.abs(Math.sin(rad));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.ceil(width * cos + height * sin));
+    canvas.height = Math.max(1, Math.ceil(width * sin + height * cos));
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!context) return source;
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.translate(canvas.width / 2, canvas.height / 2);
+    context.rotate(rad);
+    context.drawImage(source, -width / 2, -height / 2);
+    return canvas;
+  }
+
+  function deskewAngle(canvas) {
+    const sampleWidth = 420;
+    const sampleHeight = Math.max(1, Math.round(canvas.height * (sampleWidth / canvas.width)));
+    const sample = document.createElement("canvas");
+    sample.width = sampleWidth;
+    sample.height = sampleHeight;
+    const context = sample.getContext("2d", { willReadFrequently: true });
+    if (!context) return 0;
+    context.drawImage(canvas, 0, 0, sampleWidth, sampleHeight);
+    const pixels = context.getImageData(0, 0, sampleWidth, sampleHeight).data;
+    function score(angle) {
+      const rad = angle * Math.PI / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const bins = new Float64Array(sampleHeight);
+      for (let y = 0; y < sampleHeight; y += 2) {
+        for (let x = 0; x < sampleWidth; x += 2) {
+          const index = (y * sampleWidth + x) * 4;
+          const tone = pixels[index] * 0.299 + pixels[index + 1] * 0.587 + pixels[index + 2] * 0.114;
+          if (tone > 170) continue;
+          const row = Math.round((x - sampleWidth / 2) * sin + (y - sampleHeight / 2) * cos + sampleHeight / 2);
+          if (row >= 0 && row < sampleHeight) bins[row] += 1;
+        }
+      }
+      let mean = 0;
+      for (let i = 0; i < sampleHeight; i += 1) mean += bins[i];
+      mean /= sampleHeight;
+      let variance = 0;
+      for (let i = 0; i < sampleHeight; i += 1) {
+        const delta = bins[i] - mean;
+        variance += delta * delta;
+      }
+      return variance;
+    }
+    let best = 0;
+    let bestScore = score(0);
+    for (let angle = -8; angle <= 8; angle += 0.5) {
+      const value = score(angle);
+      if (value > bestScore) {
+        bestScore = value;
+        best = angle;
+      }
+    }
+    return best;
+  }
+
+  function flattenLighting(canvas) {
+    const width = canvas.width;
+    const height = canvas.height;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return canvas;
+    const image = context.getImageData(0, 0, width, height);
+    const smallWidth = 40;
+    const smallHeight = Math.max(1, Math.round(height * (smallWidth / width)));
+    const small = document.createElement("canvas");
+    small.width = smallWidth;
+    small.height = smallHeight;
+    const smallContext = small.getContext("2d");
+    if (!smallContext) return canvas;
+    smallContext.drawImage(canvas, 0, 0, smallWidth, smallHeight);
+    const backgroundCanvas = document.createElement("canvas");
+    backgroundCanvas.width = width;
+    backgroundCanvas.height = height;
+    const backgroundContext = backgroundCanvas.getContext("2d");
+    if (!backgroundContext) return canvas;
+    backgroundContext.imageSmoothingEnabled = true;
+    backgroundContext.drawImage(small, 0, 0, width, height);
+    const background = backgroundContext.getImageData(0, 0, width, height).data;
+    const pixels = image.data;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const tone = pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
+      const paper = background[i] * 0.299 + background[i + 1] * 0.587 + background[i + 2] * 0.114;
+      const value = Math.max(0, Math.min(255, (tone / Math.max(paper, 8)) * 242));
+      pixels[i] = value;
+      pixels[i + 1] = value;
+      pixels[i + 2] = value;
+      pixels[i + 3] = 255;
+    }
+    context.putImageData(image, 0, 0);
+    return canvas;
+  }
+
+  function prepareReaderCanvas(canvas) {
+    const angle = deskewAngle(canvas);
+    const straight = Math.abs(angle) >= 0.5 ? rotateCanvas(canvas, -angle) : canvas;
+    return flattenLighting(straight);
+  }
+
   async function photoForReader(file) {
     if (typeof createImageBitmap !== "function") return { image: file, release: function () {} };
     let bitmap = null;
@@ -2373,8 +2543,9 @@
       const context = canvas.getContext("2d", { alpha: false });
       if (!context) return { image: file, release: function () {} };
       context.drawImage(bitmap, 0, 0, size.width, size.height);
-      canvases.push(canvas);
-      const crop = Logic.vehicleDetailCrop(bitmap.width, bitmap.height);
+      const prepared = prepareReaderCanvas(canvas);
+      canvases.push(canvas, prepared);
+      const crop = Logic.vehicleDetailCrop(prepared.width, prepared.height);
       const vehicleCanvas = document.createElement("canvas");
       vehicleCanvas.width = Math.max(1, crop.width * crop.scale);
       vehicleCanvas.height = Math.max(1, crop.height * crop.scale);
@@ -2382,7 +2553,7 @@
       let vehicleImage = null;
       if (vehicleContext) {
         vehicleContext.drawImage(
-          bitmap,
+          prepared,
           crop.x, crop.y, crop.width, crop.height,
           0, 0, vehicleCanvas.width, vehicleCanvas.height
         );
@@ -2391,7 +2562,7 @@
         canvases.push(vehicleCanvas);
       }
       return {
-        image: canvas,
+        image: prepared,
         vehicleImage: vehicleImage,
         release: function () {
           canvases.forEach((item) => {
@@ -3026,7 +3197,7 @@
   function photoSheets() {
     if (state.addChoice) {
       return el("div", { class: "page-sheet" }, [
-        el("p", { text: pageTicket ? "Add a photo to this ticket" : "Add from photos" }),
+        el("p", { text: state.error || (pageTicket ? "Add a photo to this ticket" : "Add from photos") }),
         el("button", { type: "button", class: "button-primary", text: "Take photos", onclick: () => startCamera(pageTicket) }),
         el("button", { type: "button", class: "button-small", text: "Choose photos", onclick: () => startLibrary(pageTicket) }),
         el("button", {
@@ -3072,18 +3243,29 @@
     if (!state.session || state.saving || state.passwordSetup) return;
     pageTicket = ticket || null;
     pageShots = [];
-    state.addChoice = false;
-    render();
-    if (cameraInput) cameraInput.click();
+    if (!cameraInput) return;
+    cameraInput.value = "";
+    cameraInput.click();
   }
 
   function startLibrary(ticket) {
     if (!state.session || state.saving || state.passwordSetup) return;
     pageTicket = ticket || null;
     pageShots = [];
-    state.addChoice = false;
+    if (!photoInput) return;
+    photoInput.value = "";
+    photoInput.click();
+  }
+
+  function photoReadFailed(ticket) {
+    state.saving = false;
+    setStatus("");
+    state.photoChoice = false;
+    state.addChoice = true;
+    pageTicket = ticket || null;
+    pageShots = [];
+    setError("Couldn't read that, try again closer and flatter");
     render();
-    if (photoInput) photoInput.click();
   }
 
   function onCameraPhoto() {
@@ -3131,6 +3313,11 @@
         const percent = Math.round((update.progress || 0) * 100);
         setStatus("Reading photo " + current + " of " + count + "… " + percent + "%");
       });
+      const readable = (parsed.jobs || []).some((job) => job && job.tenths > 0);
+      if (!readable) {
+        photoReadFailed(ticket);
+        return;
+      }
       if (ticket) {
         await mergePhotoIntoTicket(ticket, parsed);
         return;
@@ -3147,11 +3334,7 @@
   async function savePhotoTicket(parsed) {
     const draft = Logic.ticketDraftFromReading(parsed, Logic.chicagoDate(new Date()));
     if (!draft) {
-      state.saving = false;
-      setStatus("");
-      state.photoChoice = true;
-      setError("No jobs found in the photo. Retake it, or add the ticket yourself.");
-      render();
+      photoReadFailed(null);
       return;
     }
     const id = Logic.ticketId(draft.date, draft.vehicle);
