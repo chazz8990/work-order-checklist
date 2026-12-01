@@ -170,10 +170,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261202d/);
-assert.match(index, /logic\.js\?v=20261202d/);
-assert.match(index, /app\.js\?v=20261202d/);
-assert.match(index, /styles\.css\?v=20261202d/);
+assert.match(index, /config\.js\?v=20261202e/);
+assert.match(index, /logic\.js\?v=20261202e/);
+assert.match(index, /app\.js\?v=20261202e/);
+assert.match(index, /styles\.css\?v=20261202e/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
 assert.match(app, /Already have an account\? Log in/);
@@ -527,6 +527,41 @@ assert.deepStrictEqual(logic.parseWorkOrderText(carCareThenRotation).jobs.map((j
   ["Car care package w/ rotate", 5],
   ["Tire rotation", 8]
 ]);
+const revision = [
+  "WO REVISION",
+  "Description  Rev Hist /Article #  ID  FRH Hours  Qty  Part  Labor",
+  "Vehicle Details:",
+  "2015 LEXUS IS250 BASE",
+  "COMPLETE VEHICLE INSPECTION",
+  "  Battery Test Results",
+  "  Steering, Suspension, Alignment Symptoms Sheet",
+  "  VEHICLE INSPECTION 7028789 75TN 0.5 1",
+  "TPMS DIAGNOSTICS",
+  "  TPMS DIAGNOSTICS 7011001 75TN 0.5 1",
+  "ALIGNMENT SERVICE (LIFETIME WARRANTY)",
+  "  LIFETIME WHEEL ALIGNMENT 7011002 75TN 1.2 1",
+  "TIRE ROTATION W/ LIFETIME BALANCE RECHECK N/C",
+  "  TIRE ROTATION - NO CHARGE 7001119 75TN",
+  "  LBR-DISC",
+  "  PRT-DISC",
+  "  LIFETIME BALANCE RECHECK LABOR 7011003 75TN 0.3 1",
+  "  LIFETIME WHEEL BAL LABOR (JOBS) 7011004 75TN 0.3 1",
+  "TPMS SENSOR REPLACEMENT - LEFT REAR",
+  "  TPMS RESET 7011005 75TN 0.3 1",
+  "  TPMS SENSOR & BALANCE LABOR 7011006 75TN 0.6 1"
+].join("\n");
+const revised = logic.parseWorkOrderText(revision);
+assert.strictEqual(revised.vehicle, "2015 Lexus IS250 Base");
+assert.deepStrictEqual(revised.jobs.map((job) => [job.name, job.tenths]), [
+  ["CVI", 5],
+  ["TPMS diagnostics", 5],
+  ["Alignment", 12],
+  ["Tire rotation w/ balance", 6],
+  ["TPMS sensor replacement left rear", 9]
+]);
+assert.strictEqual(revised.jobs.reduce((sum, job) => sum + job.tenths, 0), 37);
+assert.strictEqual(logic.parseWorkOrderText("VEHICLE INSPECTION\n057028789 0.5").jobs[0].tenths, 5);
+assert.strictEqual(logic.parseWorkOrderText("VEHICLE INSPECTION\n057028789 0.5").jobs.length, 1);
 assert.strictEqual(logic.headerKey("COMPLETE VEHICLE INSPECTION"), "complete vehicle inspection");
 assert.strictEqual(logic.applyJobNameRule([
   { headerKey: "complete vehicle inspection", name: "Shop inspection" }

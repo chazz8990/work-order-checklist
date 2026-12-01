@@ -1269,9 +1269,32 @@
     return /job_name_rules/i.test(text) && /relation|table|schema|does not exist|column/i.test(text);
   }
 
+  function isFrhLayout(text) {
+    const source = String(text || "");
+    if (/FRH\s*Hours/i.test(source)) return true;
+    return /(?:^|[^\d])\d{7}(?!\d)[^\n]*\d+\.\d/.test(source);
+  }
+
+  function frhFromLine(line) {
+    const article = String(line || "").match(/(?:^|\D)(\d{7})(?!\d)/);
+    if (!article) return null;
+    const after = String(line).slice(article.index + article[0].length);
+    const hours = after.match(/\b(\d+\.\d{1,2})\b/);
+    if (!hours) return null;
+    let tenths;
+    try {
+      tenths = toTenths(hours[1]);
+    } catch (error) {
+      return null;
+    }
+    if (tenths <= 0 || tenths > 999) return null;
+    return { article: article[1], tenths: tenths };
+  }
+
   function parseWorkOrderText(text, options) {
     const tokens = (options && options.tokens) || [];
     const nameRules = (options && options.rules) || [];
+    const frhMode = isFrhLayout(text);
     const lines = String(text || "").replace(/\r/g, "").split("\n");
     let heading = "";
     let block = [];
@@ -1286,6 +1309,8 @@
     let openJob = null;
     let partLines = [];
     let partsForNextJob = false;
+    let sectionTenths = 0;
+    let sectionArticle = "";
     function addFluids(target, linesToRead) {
       if (!target) return;
       const found = fluidsFromLines(linesToRead);
@@ -1312,6 +1337,45 @@
       if (modelMatch) model = cleanText(modelMatch[1]);
       const inlineVehicle = vehicleFromLine(line);
       if (inlineVehicle && !vehicle) vehicle = inlineVehicle;
+      if (frhMode) {
+        if (isSymptomSheet(line)) {
+          partLines.push(line);
+          return;
+        }
+        const frh = frhFromLine(line);
+        if (frh && headerLocked && !(isCarCareHeader(heading) && isRotationNote(line))) {
+          sectionTenths += frh.tenths;
+          if (!sectionArticle) sectionArticle = frh.article;
+          partLines.push(line);
+          return;
+        }
+        if (!note && isFlushJobHeader(line) && !/FRH\s*HOURS/i.test(line) && !(headerLocked && isCarCareHeader(heading) && isRotationNote(line))) {
+          if (heading && sectionTenths > 0) {
+            const named = nameFromHeader(heading, [], heading, sectionArticle, nameRules);
+            if (named.name) {
+              const courtesy = named.name === "Courtesy check";
+              jobs.push({
+                name: named.name,
+                tenths: sectionTenths,
+                fluids: fluidsFromLines(partLines),
+                lowConfidence: !named.confident || (sectionTenths === 1 && !courtesy),
+                sourceHeader: heading,
+                sourceArticle: sectionArticle,
+                sourceTenths: sectionTenths
+              });
+              openJob = jobs[jobs.length - 1];
+            }
+          }
+          heading = line;
+          headerLocked = true;
+          sectionTenths = 0;
+          sectionArticle = "";
+          partLines = [];
+          return;
+        }
+        partLines.push(line);
+        return;
+      }
       const labor = laborNumbersFromLine(line);
       if (labor.length) {
         const before = partsForNextJob ? partLines : [];
@@ -1394,7 +1458,23 @@
       block.push(line);
       partLines.push(line);
     });
-    if (!partsForNextJob) addFluids(openJob, partLines);
+    if (frhMode) {
+      if (heading && sectionTenths > 0) {
+        const named = nameFromHeader(heading, [], heading, sectionArticle, nameRules);
+        if (named.name) {
+          const courtesy = named.name === "Courtesy check";
+          jobs.push({
+            name: named.name,
+            tenths: sectionTenths,
+            fluids: fluidsFromLines(partLines),
+            lowConfidence: !named.confident || (sectionTenths === 1 && !courtesy),
+            sourceHeader: heading,
+            sourceArticle: sectionArticle,
+            sourceTenths: sectionTenths
+          });
+        }
+      }
+    } else if (!partsForNextJob) addFluids(openJob, partLines);
     const details = parseVehicleDetails(text);
     let vehicleConfident = false;
     if (details.vehicle) {
