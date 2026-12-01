@@ -113,9 +113,36 @@ Jobs on that ticket are removed with it.
 
 ## Checks
 
-Tapping anywhere on a job row toggles it. The new value is written immediately to `ticket_jobs.checked` for the signed-in user. Refresh the page, focus the tab again, or open the same ticket on another computer with the same account to see it. The page also listens for Supabase realtime changes on `tickets` and `ticket_jobs`.
+Tapping the job name toggles it. The hours button, **Edit name**, and **Delete** do not toggle the check. A new check is written immediately to `ticket_jobs.checked`. Hours and the job name save the same way, and the ticket total and the week total both follow the new hours. **Add a job** on an open ticket appends one labor line. Refresh the page, focus the tab again, or open the same ticket on another computer with the same account to see it.
 
 **Uncheck all** clears every job on the open ticket and saves that in one update.
+
+## Add from photo
+
+On **Add ticket**, choose one or more photos of the paper work order. The pictures are read in the browser with Tesseract.js and then discarded. They are not uploaded, not saved in Supabase, and not written to localStorage. A 9-digit article number is labor: the first two digits are the hours (03 is 0.3, 18 is 1.8). Numbers that start with 00 are skipped. The form fills in so you can correct a misread before saving. A line marked **Check this line** had a low-confidence number.
+
+## Passwords
+
+**Forgot password?** on the sign-in screen sends a reset link back to `https://chazz8990.github.io/work-order-checklist/`. An invite or recovery link opens **Set your password** (8 characters, entered twice) and then the history list. A ticket link such as `#2026-12-01-2025-subaru-crosstrek-wilderness` is not treated as a sign-in link.
+
+## Invite someone
+
+A signed-in person can open **Invite someone**, create a link, and send it. The link looks like `https://chazz8990.github.io/work-order-checklist/?invite=CODE`. Opening it shows **Sign up**. One code creates one account. Confirm-email stays on, and the confirmation link returns to the site.
+
+Run this on the live project after the owner account already exists. In the SQL editor, paste and run the whole file:
+
+`supabase/migrations/20261201180000_invites.sql`
+
+Then, in Authentication → Providers → Email:
+
+- Turn **Allow new users to sign up** ON. The database trigger is what actually allows or blocks the account.
+- Leave **Confirm email** ON.
+
+In Authentication → URL Configuration, set the Site URL and add a redirect URL, both:
+
+`https://chazz8990.github.io/work-order-checklist/`
+
+Sign-up with no code, a wrong code, a used code, or an expired code is rejected. Each person still only sees their own tickets.
 
 ## Setup
 
@@ -135,9 +162,11 @@ Do these in order on a new Supabase project. Leave public sign-ups off before th
 
 Until Pages is enabled, the site is only the files in the repo. After it is enabled, the checklist is at `https://chazz8990.github.io/work-order-checklist/`.
 
-The page loads `@supabase/supabase-js` 2.120.0 from `cdn.jsdelivr.net`. The shop network needs to allow that host.
+The page loads `@supabase/supabase-js` 2.120.0 from `cdn.jsdelivr.net`. The shop network needs to allow that host. Photo reading also loads Tesseract.js from that host. Only the reader is downloaded. The photos are not.
 
-Sign out on a shared computer when the list is done. To change the password, use Authentication → Users in the Supabase dashboard. This site has no sign-up form and no password-reset form.
+On a foldable phone the folded screen is one column. Unfolded portrait puts the ticket list above the open ticket. Unfolded landscape puts the list on one side and the open ticket on the other, with a gap on the hinge. Browsers that understand viewport segments use `horizontal-viewport-segments`, `vertical-viewport-segments`, and `env(viewport-segment-*)` so the gap matches the fold.
+
+Sign out on a shared computer when the list is done. After the invites migration, new accounts come from **Invite someone**. **Forgot password?** sends the reset link.
 
 ## Local check
 
