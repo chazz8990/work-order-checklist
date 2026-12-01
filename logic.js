@@ -535,7 +535,7 @@
     { name: "Wiper blades", phrases: ["wiper"] },
     { name: "Cabin air filter", phrases: ["cabin air", "cabin filter"] },
     { name: "Engine air filter", phrases: ["engine air", "air filter"] },
-    { name: "Tires", phrases: ["low profile", "low pro", "tpms", "mount and balance", "mount", "balance", "tire", "tires", "lp"] }
+    { name: "Tires", phrases: ["low profile", "low pro", "mount and balance", "mount", "balance", "tire", "tires", "lp"] }
   ];
 
   function tireQtyAfterArticle(line, article) {
@@ -570,7 +570,39 @@
     return "Alignment";
   }
 
-  function normalizeJobName(blockText, fallbackName, laborLine, article) {
+  function mentionsWord(tokens, word) {
+    return phraseInTokens(tokens, word);
+  }
+
+  function isTireInstall(tokens) {
+    return mentionsWord(tokens, "mount")
+      || mentionsWord(tokens, "install")
+      || mentionsWord(tokens, "installation")
+      || mentionsWord(tokens, "package")
+      || phraseInTokens(tokens, "low profile")
+      || phraseInTokens(tokens, "low pro");
+  }
+
+  // The bold header names the job. Rotation wins over a tire install.
+  // Balance on the header or any line under it changes the rotation name.
+  function tireServiceName(headerText, blockText) {
+    const headerTokens = foldOcr(headerText).split(" ").filter(Boolean);
+    const blockTokens = foldOcr(blockText).split(" ").filter(Boolean);
+    const rotation = mentionsWord(headerTokens, "rotation") || mentionsWord(blockTokens, "rotation");
+    const balance = mentionsWord(headerTokens, "balance") || mentionsWord(blockTokens, "balance");
+    if (rotation && balance) return "Tire rotation w/ balance";
+    if (rotation) return "Tire rotation";
+    if (balance && !isTireInstall(headerTokens) && !isTireInstall(blockTokens)) return "Tire balance";
+    return "";
+  }
+
+  function normalizeJobName(blockText, fallbackName, laborLine, article, headerText) {
+    const lineTokens = foldOcr(laborLine).split(" ").filter(Boolean);
+    if (phraseInTokens(lineTokens, "courtesy")) {
+      return { name: "Courtesy check", confident: true };
+    }
+    const tireName = tireServiceName(headerText || "", blockText);
+    if (tireName) return { name: tireName, confident: true };
     const tokens = foldOcr(blockText).split(" ").filter(Boolean);
     const alignment = alignmentFromTokens(tokens);
     if (alignment) return { name: alignment, confident: true };
@@ -608,6 +640,124 @@
     if (action === "sell") return { name: ALIGNMENT_SOLD_NAME, tenths: ALIGNMENT_SOLD_TENTHS };
     if (action === "undo") return { name: ALIGNMENT_CHECK_NAME, tenths: ALIGNMENT_CHECK_TENTHS };
     return null;
+  }
+
+  const HEADER_ACRONYMS = { TPMS: "TPMS", CVT: "CVT", ABS: "ABS", "A/C": "A/C", AC: "A/C" };
+
+  // OCR text has no bold. A left-flush all-caps line is the section header.
+  function isFlushJobHeader(line) {
+    if (!line || line.length < 3 || line.length > 90) return false;
+    if (/^\*/.test(line)) return false;
+    if (/\d{5,}/.test(line) || /^\d{4}\b/.test(line)) return false;
+    if (/\b\d+(?:\.\d+)?\s*(?:qt|qts|gal|gals|oz|ml|l)\b/i.test(line)) return false;
+    if (/\d\s*W\s*-?\s*\d/i.test(line)) return false;
+    if (/^(?:QTY|QUANTITY|PRICE|AMOUNT|TOTAL|SUBTOTAL|TAX|LABOR|PART|PARTS|DESCRIPTION|PAGE|PHONE|DATE|VIN|LIC|MILEAGE)\b/i.test(line)) return false;
+    const letters = line.match(/[A-Za-z]/g) || [];
+    if (letters.length < 3) return false;
+    const uppers = letters.filter((ch) => ch === ch.toUpperCase() && ch !== ch.toLowerCase());
+    return uppers.length / letters.length >= 0.8;
+  }
+
+  function titleFromHeader(header) {
+    const words = String(header || "").replace(/[()]/g, " ").split(/\s+/).filter(Boolean);
+    let capped = false;
+    const out = [];
+    words.forEach((word) => {
+      const stripped = word.replace(/^[^A-Za-z0-9/]+|[^A-Za-z0-9/]+$/g, "");
+      if (!stripped || /^n\/?c$/i.test(stripped)) return;
+      const upper = stripped.toUpperCase();
+      if (HEADER_ACRONYMS[upper]) {
+        out.push(HEADER_ACRONYMS[upper]);
+        capped = true;
+        return;
+      }
+      if (/[A-Za-z]/.test(stripped) && /\d/.test(stripped)) {
+        out.push(upper);
+        return;
+      }
+      const lower = stripped.toLowerCase();
+      if (!/[a-z]/.test(lower)) return;
+      if (!capped) {
+        capped = true;
+        out.push(lower.charAt(0).toUpperCase() + lower.slice(1));
+      } else {
+        out.push(lower);
+      }
+    });
+    return out.join(" ");
+  }
+
+  function isCompleteInspectionHeader(header) {
+    const upper = String(header || "").toUpperCase();
+    return /\bCVI\b/.test(upper) || /COMPLETE\s+VEHICLE\s+INSPECTION/.test(upper);
+  }
+
+  function isCarCareHeader(header) {
+    return /CAR\s+CARE\s+PACKAGE/i.test(header || "");
+  }
+
+  function isRotationNote(line) {
+    const text = String(line || "").trim();
+    return /\bROTAT/i.test(text) && !/^TIRE\s+ROTATION\b/i.test(text);
+  }
+
+  function isSymptomSheet(line) {
+    return /symptoms?\s+sheet/i.test(line);
+  }
+
+  function headerKey(header) {
+    return String(header || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9/]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function applyJobNameRule(rules, header, article) {
+    const key = headerKey(header);
+    const articleText = article ? String(article) : "";
+    const list = rules || [];
+    if (articleText) {
+      const byArticle = list.find((rule) => rule && rule.articleNumber === articleText && cleanText(rule.name));
+      if (byArticle) return cleanText(byArticle.name);
+    }
+    if (key) {
+      const byHeader = list.find((rule) => {
+        return rule && rule.headerKey === key && !rule.articleNumber && cleanText(rule.name);
+      });
+      if (byHeader) return cleanText(byHeader.name);
+    }
+    return "";
+  }
+
+  function nameFromHeader(header, flushLines, laborLine, article, rules) {
+    const ruled = applyJobNameRule(rules, header, article);
+    if (ruled) return { name: ruled, confident: true };
+    if (isCarCareHeader(header)) return { name: "Car care package w/ rotate", confident: true };
+    if (isCompleteInspectionHeader(header)) return { name: "CVI", confident: true };
+    const upper = String(header || "").toUpperCase();
+    if (/ALIGN/.test(upper)) {
+      if (/RECHECK/.test(upper)) return { name: "Alignment recheck", confident: true };
+      if (/\b(?:CHECK|CHK)\b/.test(upper)) return { name: "Alignment check", confident: true };
+      return { name: "Alignment", confident: true };
+    }
+    if (/ROTATION/.test(upper) || (/BALANCE/.test(upper) && !/MOUNT/.test(upper))) {
+      const tire = tireServiceName(header, [header].concat(flushLines || []).join("\n"));
+      if (tire) return { name: tire, confident: true };
+    }
+    const named = normalizeJobName(header, friendlyJobName(header, ""), header, "", header);
+    const tireName = named.name === "Tires" || /tires$/i.test(named.name || "");
+    if (named.confident && named.name && !tireName) return named;
+    const wider = normalizeJobName(
+      [header].concat(flushLines || [], laborLine || "").join("\n"),
+      friendlyJobName(header, laborLine || ""),
+      laborLine || "",
+      article || "",
+      header
+    );
+    if (wider.confident && wider.name) return wider;
+    const titled = titleFromHeader(header);
+    return { name: titled, confident: false };
   }
 
   function friendlyJobName(heading, laborLine) {
@@ -651,7 +801,7 @@
     if (/\b\d{3}[-.)\s]\d{3}\b/.test(line)) return false;
     const upper = line.toUpperCase();
     if (/^(QTY|QUANTITY|PRICE|AMOUNT|TOTAL|SUBTOTAL|TAX|LABOR|PART|PARTS|DESCRIPTION|PAGE|PHONE|DATE)\b/.test(upper)) return false;
-    if (/OIL\s*CHANGE|SPARK\s*PLUG|COOLANT|CVT|TRANSMISSION|DIFF|BRAKE\s*FLUID|INSPECTION|TIRE\s*ROTATION|BATTERY|TIRE\s*PRESSURE|ALIGNMENT/.test(upper)) {
+    if (/OIL\s*CHANGE|SPARK\s*PLUG|COOLANT|CVT|TRANSMISSION|DIFF|BRAKE\s*FLUID|INSPECTION|TIRE\s*ROTATION|TIRE\s*BALANCE|BALANCE\s*RECHECK|COURTESY|BATTERY|TIRE\s*PRESSURE|ALIGNMENT/.test(upper)) {
       return true;
     }
     const words = line.replace(/\([^)]*\)/g, " ").trim().split(/\s+/).filter(Boolean);
@@ -664,6 +814,202 @@
     const match = line.match(/\b((?:19|20)\d{2})\s+([A-Za-z][A-Za-z.+-]*(?:\s+[A-Za-z][A-Za-z.+-]*){1,6})\b/);
     if (!match || /\d/.test(match[2])) return "";
     return match[1] + " " + titleCaseWords(match[2]);
+  }
+
+  const VEHICLE_MAKES = [
+    { name: "Land Rover", aliases: ["land rover"] },
+    { name: "Chevrolet", aliases: ["chevrolet", "chevy"] },
+    { name: "Mercedes", aliases: ["mercedes", "mercedes benz"] },
+    { name: "VW", aliases: ["vw", "volkswagen"] },
+    { name: "Subaru", aliases: ["subaru"] },
+    { name: "Toyota", aliases: ["toyota"] },
+    { name: "Honda", aliases: ["honda"] },
+    { name: "Ford", aliases: ["ford"] },
+    { name: "GMC", aliases: ["gmc"] },
+    { name: "Nissan", aliases: ["nissan"] },
+    { name: "Hyundai", aliases: ["hyundai"] },
+    { name: "Kia", aliases: ["kia"] },
+    { name: "Mitsubishi", aliases: ["mitsubishi"] },
+    { name: "Mazda", aliases: ["mazda"] },
+    { name: "Jeep", aliases: ["jeep"] },
+    { name: "Dodge", aliases: ["dodge"] },
+    { name: "Ram", aliases: ["ram"] },
+    { name: "Chrysler", aliases: ["chrysler"] },
+    { name: "BMW", aliases: ["bmw"] },
+    { name: "Audi", aliases: ["audi"] },
+    { name: "Lexus", aliases: ["lexus"] },
+    { name: "Acura", aliases: ["acura"] },
+    { name: "Infiniti", aliases: ["infiniti"] },
+    { name: "Buick", aliases: ["buick"] },
+    { name: "Cadillac", aliases: ["cadillac"] },
+    { name: "Lincoln", aliases: ["lincoln"] },
+    { name: "Tesla", aliases: ["tesla"] },
+    { name: "Volvo", aliases: ["volvo"] },
+    { name: "Mini", aliases: ["mini"] },
+    { name: "Porsche", aliases: ["porsche"] }
+  ];
+
+  const MODEL_UPPER = {
+    gt: "GT", gti: "GTI", gts: "GTS", awd: "AWD", fwd: "FWD", rwd: "RWD",
+    "4wd": "4WD", se: "SE", le: "LE", lx: "LX", ex: "EX", si: "SI", st: "ST",
+    rs: "RS", srt: "SRT", rt: "RT", xle: "XLE", ltz: "LTZ"
+  };
+
+  function repairYearToken(token) {
+    const digits = String(token || "")
+      .replace(/[Oo]/g, "0")
+      .replace(/[Iil|]/g, "1")
+      .replace(/[Ss]/g, "5")
+      .replace(/[Zz]/g, "2")
+      .replace(/\D/g, "");
+    if (/^(?:19|20)\d{2}$/.test(digits)) return digits;
+    return "";
+  }
+
+  function takeYear(tokens) {
+    const limit = Math.min(tokens.length, 6);
+    for (let i = 0; i < limit; i += 1) {
+      const single = repairYearToken(tokens[i]);
+      if (single) return { year: single, rest: tokens.slice(i + 1) };
+      if (i + 1 < tokens.length && String(tokens[i]).length <= 2 && String(tokens[i + 1]).length <= 2) {
+        const joined = repairYearToken(String(tokens[i]) + String(tokens[i + 1]));
+        if (joined) return { year: joined, rest: tokens.slice(i + 2) };
+      }
+    }
+    return { year: "", rest: tokens };
+  }
+
+  function matchMake(words) {
+    const folded = words.map((word) => foldToken(word));
+    for (let i = 0; i < folded.length; i += 1) {
+      for (let m = 0; m < VEHICLE_MAKES.length; m += 1) {
+        const make = VEHICLE_MAKES[m];
+        for (let a = 0; a < make.aliases.length; a += 1) {
+          const aliasTokens = foldOcr(make.aliases[a]).split(" ").filter(Boolean);
+          if (!aliasTokens.length || i + aliasTokens.length > folded.length) continue;
+          let ok = true;
+          for (let k = 0; k < aliasTokens.length; k += 1) {
+            if (editDistance(folded[i + k], aliasTokens[k]) > tokenAllowance(aliasTokens[k])) {
+              ok = false;
+              break;
+            }
+          }
+          if (ok) return { name: make.name, index: i, used: aliasTokens.length };
+        }
+      }
+    }
+    return null;
+  }
+
+  function titleModel(word) {
+    if (/[a-z]/i.test(word) && /\d/.test(word)) return String(word).toUpperCase();
+    const key = String(word || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!key || !/[a-z]/.test(key)) return "";
+    if (MODEL_UPPER[key]) return MODEL_UPPER[key];
+    return key.charAt(0).toUpperCase() + key.slice(1);
+  }
+
+  function isVehicleDetailsLabel(line) {
+    const compact = foldOcr(line).replace(/[^a-z]/g, "");
+    const target = "vehicledetails";
+    if (!compact) return false;
+    if (compact.includes(target)) return true;
+    if (Math.abs(compact.length - target.length) > 3) return false;
+    return editDistance(compact, target) <= 2;
+  }
+
+  function isVehicleStop(line) {
+    const upper = String(line || "").toUpperCase();
+    if (/\bVIN\b/.test(upper)) return true;
+    if (/\bLIC\b|\bLICENSE\b|\bPLATE\b/.test(upper)) return true;
+    if (/\bMILEAGE\b|\bODOMETER\b|\bMILES\b/.test(upper)) return true;
+    if (/\b\d(?:\.\d+)?\s*L\b/.test(upper)) return true;
+    if (/\b(?:GAS|DIESEL|HYBRID)\b/.test(upper) && /\b(?:ENGINE|FI|V\d|I\d)\b/.test(upper)) return true;
+    return false;
+  }
+
+  function isJobHeaderLine(line) {
+    return /OIL|SPARK|COOLANT|CVT|TRANSMISSION|DIFF|BRAKE|INSPECTION|TIRE|BATTERY|ALIGNMENT|WIPER|FILTER|COURTESY|ROTATION|BALANCE|FLUSH/i.test(line);
+  }
+
+  function vehicleRemainder(line) {
+    const compact = foldOcr(line).replace(/[^a-z]/g, "");
+    const target = "vehicledetails";
+    if (Math.abs(compact.length - target.length) <= 3 && editDistance(compact, target) <= 2) return "";
+    const match = String(line || "").match(/detai\w*\s*:?\s*(.*)$/i);
+    return match ? cleanText(match[1]) : "";
+  }
+
+  function vehicleFromDetailText(text) {
+    const raw = String(text || "").replace(/[,:#]/g, " ").split(/\s+/).filter(Boolean);
+    const tokens = [];
+    for (let i = 0; i < raw.length; i += 1) {
+      if (isVehicleStop(raw[i])) break;
+      if (/^(?:vin|lic|license|plate|mileage|odometer)$/i.test(raw[i])) break;
+      if (/^\d{5,}$/.test(raw[i])) break;
+      tokens.push(raw[i]);
+    }
+    const taken = takeYear(tokens);
+    if (!taken.year) return { vehicle: "", confident: false };
+    const make = matchMake(taken.rest);
+    let modelWords = taken.rest;
+    let makeName = "";
+    if (make) {
+      makeName = make.name;
+      modelWords = taken.rest.slice(make.index + make.used);
+    }
+    const model = modelWords.map(titleModel).filter(Boolean).join(" ");
+    if (!makeName && model.replace(/[^A-Za-z]/g, "").length < 3) {
+      return { vehicle: "", confident: false };
+    }
+    const vehicle = [taken.year, makeName, model].filter(Boolean).join(" ");
+    if (/\b(?:vin|lic|plate|mileage)\b/i.test(vehicle)) return { vehicle: "", confident: false };
+    return { vehicle: vehicle, confident: Boolean(makeName) };
+  }
+
+  function parseVehicleDetails(text) {
+    const lines = String(text || "").replace(/\r/g, "").split("\n").map((line) => line.trim()).filter(Boolean);
+    let start = -1;
+    for (let i = 0; i < lines.length; i += 1) {
+      if (isVehicleDetailsLabel(lines[i])) {
+        start = i;
+        break;
+      }
+    }
+    if (start < 0) return { vehicle: "", confident: false };
+    const collected = [];
+    const inline = vehicleRemainder(lines[start]);
+    if (inline && !isVehicleStop(inline) && !isJobHeaderLine(inline)) collected.push(inline);
+    for (let i = start + 1; i < lines.length && collected.length < 3; i += 1) {
+      if (isVehicleStop(lines[i]) || isJobHeaderLine(lines[i])) break;
+      collected.push(lines[i]);
+    }
+    return vehicleFromDetailText(collected.join(" "));
+  }
+
+  function vehicleDetailCrop(width, height) {
+    const w = Math.max(1, Math.round(Number(width) || 0));
+    const h = Math.max(1, Math.round(Number(height) || 0));
+    const cropWidth = Math.max(1, Math.round(w * 0.5));
+    const cropHeight = Math.max(1, Math.round(h * 0.25));
+    return {
+      x: Math.max(0, w - cropWidth),
+      y: 0,
+      width: cropWidth,
+      height: cropHeight,
+      scale: 2
+    };
+  }
+
+  function isFluidService(name) {
+    const text = " " + foldOcr(name) + " ";
+    if (!text.trim()) return false;
+    const phrases = [
+      "oil change", " lof ", " oil ", "coolant", "antifreeze", "cvt", "transmission",
+      "transfer case", "brake fluid", "power steering", "front diff", "rear diff",
+      "front differential", "rear differential", "diff service", "differential"
+    ];
+    return phrases.some((phrase) => text.includes(phrase));
   }
 
   function labeledDate(line) {
@@ -845,16 +1191,92 @@
     return amount ? fluid.name + ": " + amount : fluid.name;
   }
 
+  function mergeParsedFluids(existing, parsed) {
+    const jobs = existing || [];
+    const used = new Set();
+    const updates = [];
+    (parsed || []).forEach((incoming) => {
+      if (!incoming) return;
+      const fluids = cleanFluids(incoming.fluids);
+      if (!fluids.length) return;
+      const wanted = foldOcr(incoming.name);
+      const candidates = [];
+      jobs.forEach((job, index) => {
+        if (used.has(index) || !job) return;
+        if (foldOcr(job.name) !== wanted) return;
+        candidates.push(index);
+      });
+      if (!candidates.length) return;
+      let index = candidates[0];
+      if (incoming.tenths != null) {
+        const exact = candidates.find((item) => jobs[item].tenths === incoming.tenths);
+        if (exact != null) index = exact;
+      }
+      used.add(index);
+      const current = cleanFluids(jobs[index].fluids);
+      const merged = current.slice();
+      fluids.forEach((fluid) => {
+        const key = fluid.name.toLowerCase() + "|" + fluid.qty + "|" + fluid.unit;
+        if (merged.some((item) => item.name.toLowerCase() + "|" + item.qty + "|" + item.unit === key)) return;
+        merged.push(fluid);
+      });
+      const capped = merged.slice(0, 8);
+      if (capped.length === current.length) return;
+      updates.push({ id: jobs[index].id, fluids: capped });
+    });
+    return updates;
+  }
+
+  function mergeParsedJobs(existing, parsed) {
+    const jobs = existing || [];
+    const used = new Set();
+    const added = [];
+    (parsed || []).forEach((incoming) => {
+      if (!incoming || !cleanText(incoming.name)) return;
+      const wanted = foldOcr(incoming.name);
+      let match = -1;
+      jobs.forEach((job, index) => {
+        if (used.has(index) || match >= 0 || !job) return;
+        if (foldOcr(job.name) === wanted) match = index;
+      });
+      if (match >= 0) {
+        used.add(match);
+        return;
+      }
+      added.push({
+        name: cleanText(incoming.name),
+        tenths: incoming.tenths,
+        fluids: cleanFluids(incoming.fluids),
+        uncertainHours: Boolean(incoming.lowConfidence || incoming.uncertainHours),
+        sourceHeader: incoming.sourceHeader || "",
+        sourceArticle: incoming.sourceArticle || "",
+        sourceTenths: incoming.sourceTenths
+      });
+    });
+    return {
+      fluidUpdates: mergeParsedFluids(existing, parsed),
+      added: added
+    };
+  }
+
   function isMissingFluidsColumn(message) {
     const text = String(message || "");
     return /fluids/i.test(text) && /column|schema|does not exist/i.test(text);
   }
 
+  function isMissingRulesTable(message) {
+    const text = String(message || "");
+    return /job_name_rules/i.test(text) && /relation|table|schema|does not exist|column/i.test(text);
+  }
+
   function parseWorkOrderText(text, options) {
     const tokens = (options && options.tokens) || [];
+    const nameRules = (options && options.rules) || [];
     const lines = String(text || "").replace(/\r/g, "").split("\n");
     let heading = "";
     let block = [];
+    let headerLocked = false;
+    let flushLines = [];
     let vehicle = "";
     let year = "";
     let make = "";
@@ -871,8 +1293,10 @@
       target.fluids = (target.fluids || []).concat(found);
     }
     lines.forEach((raw) => {
-      const line = raw.trim();
+      const indent = (String(raw).match(/^[ \t]*/) || [""])[0].length;
+      const line = String(raw).trim();
       if (!line) return;
+      const note = indent > 0 || /^\*/.test(line);
       if (!date) {
         const foundDate = labeledDate(line);
         if (foundDate) date = foundDate;
@@ -894,7 +1318,13 @@
         if (!partsForNextJob) addFluids(openJob, partLines);
         let first = null;
         labor.forEach((item) => {
-          const named = normalizeJobName(block.concat(line).join(" "), friendlyJobName(heading, line), line, item.digits);
+          let named = headerLocked
+            ? nameFromHeader(heading, flushLines, line, item.digits, nameRules)
+            : normalizeJobName(block.concat(line).join(" "), friendlyJobName(heading, line), line, item.digits, heading);
+          if (!headerLocked) {
+            const ruled = applyJobNameRule(nameRules, heading || line, item.digits);
+            if (ruled) named = { name: ruled, confident: true };
+          }
           if (!named.name) return;
           const confidence = confidenceForDigits(tokens, item.digits);
           const courtesy = named.name === "Courtesy check";
@@ -902,7 +1332,10 @@
             name: named.name,
             tenths: item.tenths,
             fluids: [],
-            lowConfidence: !named.confident || (item.tenths === 1 && !courtesy) || (confidence != null && confidence < LOW_CONFIDENCE)
+            lowConfidence: !named.confident || (item.tenths === 1 && !courtesy) || (confidence != null && confidence < LOW_CONFIDENCE),
+            sourceHeader: heading || "",
+            sourceArticle: item.digits,
+            sourceTenths: item.tenths
           };
           jobs.push(job);
           if (!first) first = job;
@@ -912,7 +1345,36 @@
           openJob = first;
         }
         partLines = [];
+        flushLines = [];
         partsForNextJob = false;
+        return;
+      }
+      if (isSymptomSheet(line)) {
+        partLines.push(line);
+        return;
+      }
+      if (!note && headerLocked && isCarCareHeader(heading) && isRotationNote(line)) {
+        partLines.push(line);
+        return;
+      }
+      if (!note && isFlushJobHeader(line)) {
+        if (!partsForNextJob) addFluids(openJob, partLines);
+        const carried = headerLocked && heading && partsForNextJob ? flushLines.concat(heading) : [];
+        heading = line;
+        block = [line];
+        partLines = [];
+        flushLines = carried;
+        partsForNextJob = true;
+        headerLocked = true;
+        return;
+      }
+      if (note) {
+        partLines.push(line);
+        return;
+      }
+      if (headerLocked) {
+        flushLines.push(line);
+        partLines.push(line);
         return;
       }
       if (isSectionHeading(line)) {
@@ -933,10 +1395,21 @@
       partLines.push(line);
     });
     if (!partsForNextJob) addFluids(openJob, partLines);
+    const details = parseVehicleDetails(text);
+    let vehicleConfident = false;
+    if (details.vehicle) {
+      vehicle = details.vehicle;
+      vehicleConfident = details.confident;
+    } else if (vehicle && !(/\b(?:19|20)\d{2}\b/.test(vehicle) && /[A-Za-z]{2,}/.test(vehicle))) {
+      vehicle = "";
+    } else if (vehicle) {
+      vehicleConfident = true;
+    }
     if (!vehicle && year && make && model) {
       vehicle = year + " " + titleCaseWords(make + " " + model);
+      vehicleConfident = true;
     }
-    return { vehicle, date, jobs };
+    return { vehicle, vehicleConfident, date, jobs };
   }
 
   function ocrImageSize(width, height, maxEdge) {
@@ -952,16 +1425,48 @@
     };
   }
 
+  function ticketDraftFromReading(parsed, today) {
+    const jobs = (parsed && parsed.jobs) || [];
+    if (!jobs.length) return null;
+    let date = parsed.date;
+    if (!parseCivilDate(date) || isFutureCivilDate(date)) date = today;
+    if (!parseCivilDate(date)) return null;
+    let vehicle = cleanText(parsed.vehicle);
+    let vehicleUncertain = parsed.vehicleConfident === false;
+    if (!vehicle) {
+      vehicle = "Unknown vehicle";
+      vehicleUncertain = true;
+    }
+    return {
+      date: date,
+      vehicle: vehicle,
+      vehicleUncertain: vehicleUncertain,
+      jobs: jobs.slice(0, 50).map((job) => ({
+        name: job.name,
+        tenths: job.tenths,
+        fluids: cleanFluids(job.fluids),
+        uncertainHours: Boolean(job.lowConfidence),
+        sourceHeader: job.sourceHeader || "",
+        sourceArticle: job.sourceArticle || "",
+        sourceTenths: job.sourceTenths
+      }))
+    };
+  }
+
   function mergeWorkOrders(parts) {
     let vehicle = "";
+    let vehicleConfident = false;
     let date = null;
     const jobs = [];
     (parts || []).forEach((part) => {
-      if (!vehicle && part.vehicle) vehicle = part.vehicle;
-      if (!date && part.date) date = part.date;
-      (part.jobs || []).forEach((job) => jobs.push(job));
+      if (part && part.vehicle && (!vehicle || (part.vehicleConfident && !vehicleConfident))) {
+        vehicle = part.vehicle;
+        vehicleConfident = Boolean(part.vehicleConfident);
+      }
+      if (!date && part && part.date) date = part.date;
+      ((part && part.jobs) || []).forEach((job) => jobs.push(job));
     });
-    return { vehicle, date, jobs };
+    return { vehicle, vehicleConfident, date, jobs };
   }
 
   return {
@@ -1013,6 +1518,11 @@
     parseFluidAmount,
     cleanFluids,
     formatFluid,
+    mergeParsedFluids,
+    mergeParsedJobs,
+    isFluidService,
+    parseVehicleDetails,
+    vehicleDetailCrop,
     positionWrites,
     isMissingFluidsColumn,
     normalizeJobName,
@@ -1022,6 +1532,10 @@
     ALIGNMENT_CHECK_NAME,
     ALIGNMENT_SOLD_NAME,
     mergeWorkOrders,
+    ticketDraftFromReading,
+    headerKey,
+    applyJobNameRule,
+    isMissingRulesTable,
     ocrImageSize,
     friendlyJobName
   };

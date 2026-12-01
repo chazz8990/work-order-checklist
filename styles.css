@@ -281,6 +281,74 @@ h3 {
 
 .vehicle-title { font-weight: 800; }
 
+button.vehicle-title {
+  display: block;
+  width: 100%;
+  margin: 0 0 0.35rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1.8rem;
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: left;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-color: rgba(28, 40, 52, 0.28);
+  text-underline-offset: 0.12em;
+}
+
+.vehicle-editor {
+  width: 100%;
+  margin: 0 0 0.35rem;
+  padding: 0.35rem 0.5rem;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 1.4rem;
+  font-weight: 800;
+}
+
+.photo-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0 0 0.8rem;
+}
+
+.add-photo-link {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: 0.15rem;
+}
+
+.page-sheet {
+  position: fixed;
+  z-index: 35;
+  left: max(0.75rem, env(safe-area-inset-left));
+  right: max(0.75rem, env(safe-area-inset-right));
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.9rem;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(16, 32, 51, 0.28);
+}
+
+.page-sheet p { margin: 0; font-weight: 800; }
+
+.page-sheet .button-primary,
+.page-sheet .button-small { width: 100%; }
+
+.hours-button.is-uncertain {
+  background: #fff6df;
+  border-color: #8a5a00;
+}
+
 .ticket-date,
 .ticket-id,
 .progress {
@@ -534,8 +602,8 @@ html[data-screen="rows"] .pane .ticket-summary {
 }
 
 .job-name {
-  font-size: 0.92rem;
-  font-weight: 700;
+  font-size: 1.08rem;
+  font-weight: 800;
   overflow-wrap: anywhere;
 }
 
@@ -557,6 +625,12 @@ html[data-screen="rows"] .pane .ticket-summary {
   font-variant-numeric: tabular-nums;
 }
 
+.job .hours-button,
+.job .hours-editor {
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
 .name-editor { width: 100%; padding: 0.3rem 0.45rem; font-weight: 700; }
 
 .job .button-small {
@@ -576,22 +650,97 @@ html[data-screen="rows"] .pane .ticket-summary {
 
 .job-tools { grid-column: 1 / -1; }
 
-.fluids { grid-column: 1 / -1; }
+.fluids,
+.fluids-link { grid-column: 1 / -1; }
+
+.fluids-link {
+  justify-self: start;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 0.82rem;
+  text-decoration: underline;
+}
+
+.fluids {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.fluid-empty {
+  margin: 0.1rem 0 0.35rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+input.is-uncertain {
+  border-color: #8a5a00;
+  background: #fff6df;
+}
 
 .fluids summary {
   display: flex;
   align-items: center;
-  min-height: 44px;
-  font-weight: 800;
+  gap: 0.35rem;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 32px;
+  margin: 0;
+  padding: 0.12rem 0.55rem;
+  background: #fff;
+  border: 1px solid rgba(28, 40, 52, 0.28);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  list-style: none;
   cursor: pointer;
+}
+
+.fluids summary::-webkit-details-marker { display: none; }
+
+.fluids summary::marker { content: ""; }
+
+.fluids-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fluids-chevron {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  transition: transform 180ms ease;
+}
+
+.fluids[open] .fluids-chevron { transform: rotate(180deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .fluids-chevron { transition: none; }
 }
 
 .fluid-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 6.5rem auto;
-  gap: 0.35rem;
+  grid-template-columns: minmax(0, 1fr) 5.5rem auto;
+  gap: 0.3rem;
   align-items: center;
-  margin: 0.35rem 0;
+  margin: 0.25rem 0;
+}
+
+.fluids .fluid-name,
+.fluids .fluid-amount,
+.fluids .button-small {
+  min-height: 32px;
+  padding: 0.22rem 0.4rem;
+  font-size: 0.82rem;
+  font-weight: 600;
 }
 
 .fluid-name,
