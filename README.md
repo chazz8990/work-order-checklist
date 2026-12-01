@@ -180,11 +180,11 @@ Sign out on a shared computer when the list is done. After the invites migration
 node logic.test.js
 ```
 
-GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261202c`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
+GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261202d`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
 
 A ticket that is already **Completed** can be marked **RTI** on a chosen date. Its hours then count in that RTI week, and **Undo RTI** puts them back in the completed week.
 
-Each labor line has a drag handle on the right. Grab it and a copy of the card pops up in your hand, above the header and the hours bar. The old spot stays as a dashed gap, the other jobs slide open, and the card drops into that gap when you let go. The new order is saved.
+Each labor line has a drag handle on the right. Hold it and the row lifts under your finger. The other jobs slide aside, and the row drops into the new place when you let go. The new order is saved.
 
 A job read from a photo can keep the fluids listed under it, such as **0W-20 synthetic: 5 qt**. Filters and other parts are left out. An oil change, coolant flush, transmission or CVT fluid, diff, transfer case, brake fluid, or power steering job always shows a **Fluids** pill, even when nothing is saved yet. Collapsed, the pill says **Fluids**. The list shows only after it is opened. Use **+ Add fluid** for the name, amount, and unit. Other jobs have a small **+ Fluids** link. Photos are not stored, so an older ticket cannot be filled from the database. **Add photo** on that ticket reads it again and fills fluids or missing jobs without duplicating a job. Run `supabase/migrations/20261201230000_job_fluids.sql` before saving those lines. Until that column exists, saving fluids reports that they are not available yet.
 
