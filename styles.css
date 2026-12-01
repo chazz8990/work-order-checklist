@@ -41,7 +41,8 @@ button { cursor: pointer; }
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 20;
+  overflow: visible;
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
@@ -98,11 +99,14 @@ button { cursor: pointer; }
 .menu-button { min-width: 44px; }
 
 .menu-panel {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 0.35rem);
-  z-index: 6;
-  width: min(18rem, calc(100vw - 1.5rem));
+  position: fixed;
+  z-index: 30;
+  left: max(0.75rem, env(safe-area-inset-left));
+  right: max(0.75rem, env(safe-area-inset-right));
+  top: calc(var(--topbar-height, 5.5rem) + 0.35rem);
+  width: auto;
+  max-width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 1.5rem);
+  box-sizing: border-box;
   padding: 0.45rem;
   background: #fff;
   color: var(--ink);
@@ -118,10 +122,13 @@ button { cursor: pointer; }
 .menu-panel .top-link,
 .menu-panel .top-button {
   width: 100%;
+  box-sizing: border-box;
   min-height: 48px;
   color: var(--green);
   background: #fff;
   border-color: var(--line);
+  white-space: normal;
+  text-align: center;
 }
 
 .wrap {
