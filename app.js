@@ -1268,7 +1268,7 @@
     chevron.append(mark);
     const details = el("details", { class: "fluids", open: open }, [
       el("summary", {}, [
-        el("span", { class: "fluids-label", text: Logic.fluidPreview(job.fluids) }),
+        el("span", { class: "fluids-label", text: "Fluids" }),
         chevron
       ]),
       editor
