@@ -185,13 +185,15 @@ button { cursor: pointer; }
 }
 
 .wrap {
-  width: min(52rem, calc(100% - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  width: min(52rem, calc(100% - 2rem));
   margin: 0 auto;
   padding: 1.25rem 0 3rem;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
 .wrap-narrow {
-  width: min(28rem, calc(100% - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  width: min(28rem, calc(100% - 2rem));
   margin-top: 8vh;
 }
 
@@ -1054,7 +1056,7 @@ input.is-uncertain {
 .wrap { padding-bottom: max(3rem, calc(env(safe-area-inset-bottom) + 1.5rem)); }
 
 .wrap-dual {
-  width: calc(100% - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  width: calc(100% - 1.5rem);
   max-width: none;
 }
 

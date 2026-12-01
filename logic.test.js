@@ -170,11 +170,14 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261202i/);
-assert.match(index, /logic\.js\?v=20261202i/);
-assert.match(index, /app\.js\?v=20261202i/);
-assert.match(index, /styles\.css\?v=20261202i/);
+assert.match(index, /config\.js\?v=20261202j/);
+assert.match(index, /logic\.js\?v=20261202j/);
+assert.match(index, /app\.js\?v=20261202j/);
+assert.match(index, /styles\.css\?v=20261202j/);
 const styles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
+assert.match(styles, /width: min\(52rem, calc\(100% - 2rem\)\)/);
+assert.match(styles, /\.wrap \{[^}]*padding-left: env\(safe-area-inset-left, 0px\)/);
+assert.doesNotMatch(styles, /100% - 2rem - env\(safe-area-inset-left/);
 assert.match(styles, /--bar:\s*#3A4654/);
 assert.match(styles, /--accent:\s*#1F6FEB/);
 assert.match(styles, /--page:\s*#E6EBF1/);
