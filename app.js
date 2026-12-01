@@ -15,6 +15,7 @@
     status: "",
     notice: "",
     photoChoice: false,
+    addChoice: false,
     nameRules: [],
     loading: false,
     saving: false,
@@ -29,6 +30,9 @@
   const uncertainMarks = { vehicles: new Set(), hours: new Set() };
   const scanSources = new Map();
   let photoInput = null;
+  let cameraInput = null;
+  let pageShots = [];
+  let pageTicket = null;
   let dataGeneration = 0;
   let refreshSeq = 0;
   let started = false;
@@ -617,13 +621,13 @@
         type: "button",
         class: "top-link",
         text: "Add ticket",
-        onclick: () => openAddPhotos()
+        onclick: () => openPhotoChoices(null)
       }));
       actions.push(el("button", {
         type: "button",
         class: "top-link",
         text: "Camera",
-        onclick: () => openAddPhotos()
+        onclick: () => startCamera(null)
       }));
     }
     const menuItems = [];
@@ -657,9 +661,10 @@
         el("p", { class: "status", role: "status", "data-status": "true", text: state.status || "" }),
         el("p", { class: "notice", "data-notice": "true", text: state.notice || "" }),
         state.photoChoice ? el("div", { class: "photo-choice" }, [
-          el("button", { type: "button", class: "button-small", text: "Retake", onclick: () => openAddPhotos() }),
+          el("button", { type: "button", class: "button-small", text: "Retake", onclick: () => openPhotoChoices(null) }),
           el("a", { class: "button-small", href: "#new", text: "Add manually" })
         ]) : null,
+        photoSheets(),
         ...parts
       ])
     ]);
@@ -953,7 +958,7 @@
         type: "button",
         class: "button-primary",
         text: "Add ticket",
-        onclick: () => openAddPhotos()
+        onclick: () => openPhotoChoices(null)
       }));
       blocks.push(el("a", { class: "text-button", href: "#new", text: "Add manually" }));
       return blocks;
@@ -2146,69 +2151,6 @@
     input.addEventListener("blur", () => commit());
   }
 
-  function photoFluidsBox(ticket) {
-    const input = el("input", {
-      class: "photo-input",
-      type: "file",
-      accept: "image/*",
-      multiple: true
-    });
-    const button = el("button", {
-      type: "button",
-      class: "button-small photo-button",
-      text: "Add the photo again"
-    });
-    const progress = el("p", { class: "photo-progress", text: "" });
-    button.addEventListener("click", () => input.click());
-    input.addEventListener("change", async () => {
-      const files = Array.from(input.files || []);
-      input.value = "";
-      if (!files.length || state.saving) return;
-      state.saving = true;
-      setError("");
-      try {
-        const parsed = await readWorkOrderPhotos(files, (update) => {
-          const current = (update.index || 0) + 1;
-          const count = update.count || files.length;
-          const percent = Math.round((update.progress || 0) * 100);
-          progress.textContent = "Reading photo " + current + " of " + count + "… " + percent + "%";
-        });
-        progress.textContent = "";
-        const updates = Logic.mergeParsedFluids(ticket.jobs, parsed.jobs || []);
-        if (!updates.length) {
-          setError("No new fluids from that photo matched the jobs on this ticket.");
-          return;
-        }
-        setStatus("Saving…");
-        for (const update of updates) {
-          await state.api.updateJob(update.id, { fluids: update.fluids });
-          const job = ticket.jobs.find((item) => item.id === update.id);
-          if (job) job.fluids = update.fluids;
-        }
-        noteLocalEdit();
-        setStatus("Saved");
-        setError("");
-        render();
-      } catch (error) {
-        progress.textContent = "";
-        setStatus("");
-        setError(error.message || "Could not read the photo.");
-        render();
-      } finally {
-        state.saving = false;
-      }
-    });
-    return el("div", { class: "photo-box" }, [
-      el("p", { class: "photo-title", text: "Fluids from the photo" }),
-      el("p", {
-        class: "lede",
-        text: "The original photo was not saved. Add it again to fill in fluids on the jobs already here. Matching jobs are not duplicated, and the photo is discarded after reading."
-      }),
-      el("div", { class: "photo-picker" }, [button, input]),
-      progress
-    ]);
-  }
-
   function ticketBlocks(id) {
     const ticket = state.tickets.find((item) => item.id === id);
     if (!ticket) {
@@ -2282,7 +2224,16 @@
       el("h2", { text: "Add a job" }),
       newName,
       newHours,
-      el("button", { class: "button-primary", type: "submit", text: "Add job" })
+      el("button", { class: "button-primary", type: "submit", text: "Add job" }),
+      el("button", {
+        type: "button",
+        class: "text-button add-photo-link",
+        text: "Add photo",
+        onclick: (event) => {
+          event.preventDefault();
+          openPhotoChoices(ticket);
+        }
+      })
     ]);
     addJobForm.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -2323,7 +2274,6 @@
       ticket.rtiAt ? el("p", { class: "progress", text: rtiLine(ticket) }) : null,
       Logic.ticketList(ticket) === "completed" ? completedDateEditor(ticket) : null,
       el("p", { class: "ticket-id", text: "#" + ticket.id }),
-      photoFluidsBox(ticket),
       jobList,
       el("div", { class: "ticket-actions" }, [
         ...statusButtons(ticket),
@@ -2676,7 +2626,7 @@
         type: "button",
         class: "button-small",
         text: "Camera",
-        onclick: () => openAddPhotos()
+        onclick: () => openPhotoChoices(null)
       }),
       el("label", { class: "field" }, [el("span", { text: "Vehicle" }), vehicleInput]),
       el("label", { class: "field" }, [el("span", { text: "Date" }), dateInput]),
@@ -3073,20 +3023,107 @@
     }
   }
 
-  function openAddPhotos() {
+  function photoSheets() {
+    if (state.addChoice) {
+      return el("div", { class: "page-sheet" }, [
+        el("p", { text: pageTicket ? "Add a photo to this ticket" : "Add from photos" }),
+        el("button", { type: "button", class: "button-primary", text: "Take photos", onclick: () => startCamera(pageTicket) }),
+        el("button", { type: "button", class: "button-small", text: "Choose photos", onclick: () => startLibrary(pageTicket) }),
+        el("button", {
+          type: "button",
+          class: "text-button",
+          text: "Cancel",
+          onclick: () => {
+            state.addChoice = false;
+            pageTicket = null;
+            render();
+          }
+        })
+      ]);
+    }
+    if (!pageShots.length) return null;
+    return el("div", { class: "page-sheet" }, [
+      el("p", { text: "Page " + pageShots.length + " added." }),
+      el("button", { type: "button", class: "button-primary", text: "Take another page", onclick: () => { if (cameraInput) cameraInput.click(); } }),
+      el("button", { type: "button", class: "button-small", text: "Done", onclick: () => finishPages() }),
+      el("button", {
+        type: "button",
+        class: "text-button",
+        text: "Cancel",
+        onclick: () => {
+          pageShots = [];
+          pageTicket = null;
+          render();
+        }
+      })
+    ]);
+  }
+
+  function openPhotoChoices(ticket) {
     if (!state.session || state.saving || state.passwordSetup) return;
+    pageTicket = ticket || null;
+    pageShots = [];
+    state.addChoice = true;
     state.photoChoice = false;
+    render();
+  }
+
+  function startCamera(ticket) {
+    if (!state.session || state.saving || state.passwordSetup) return;
+    pageTicket = ticket || null;
+    pageShots = [];
+    state.addChoice = false;
+    render();
+    if (cameraInput) cameraInput.click();
+  }
+
+  function startLibrary(ticket) {
+    if (!state.session || state.saving || state.passwordSetup) return;
+    pageTicket = ticket || null;
+    pageShots = [];
+    state.addChoice = false;
+    render();
     if (photoInput) photoInput.click();
   }
 
-  async function onAddPhotos() {
+  function onCameraPhoto() {
+    const files = Array.from(cameraInput.files || []);
+    cameraInput.value = "";
+    if (!files.length || state.saving) return;
+    pageShots.push(files[0]);
+    state.addChoice = false;
+    render();
+  }
+
+  function onLibraryPhotos() {
     const files = Array.from(photoInput.files || []);
     photoInput.value = "";
     if (!files.length || state.saving) return;
+    const ticket = pageTicket;
+    pageTicket = null;
+    state.addChoice = false;
+    readChosenPhotos(files, ticket);
+  }
+
+  function finishPages() {
+    const files = pageShots.slice();
+    const ticket = pageTicket;
+    pageShots = [];
+    pageTicket = null;
+    state.addChoice = false;
+    if (!files.length) {
+      render();
+      return;
+    }
+    readChosenPhotos(files, ticket);
+  }
+
+  async function readChosenPhotos(files, ticket) {
     state.saving = true;
     state.photoChoice = false;
     setError("");
     setStatus("Reading photo…");
+    render();
     try {
       const parsed = await readWorkOrderPhotos(files, (update) => {
         const current = (update.index || 0) + 1;
@@ -3094,55 +3131,106 @@
         const percent = Math.round((update.progress || 0) * 100);
         setStatus("Reading photo " + current + " of " + count + "… " + percent + "%");
       });
-      const draft = Logic.ticketDraftFromReading(parsed, Logic.chicagoDate(new Date()));
-      if (!draft) {
-        state.saving = false;
-        setStatus("");
-        state.photoChoice = true;
-        setError("No jobs found in the photo. Retake it, or add the ticket yourself.");
-        render();
+      if (ticket) {
+        await mergePhotoIntoTicket(ticket, parsed);
         return;
       }
-      const id = Logic.ticketId(draft.date, draft.vehicle);
-      if (state.tickets.some((ticket) => ticket.id === id)) {
-        state.saving = false;
-        setStatus("");
-        setError("A ticket for this date and vehicle already exists.");
-        render();
-        return;
-      }
-      setStatus("Saving…");
-      const created = await state.api.createTicket({
-        id: id,
-        date: draft.date,
-        vehicle: draft.vehicle,
-        jobs: draft.jobs
-      });
-      created.vehicleUncertain = draft.vehicleUncertain;
-      if (draft.vehicleUncertain) uncertainMarks.vehicles.add(created.id);
-      created.jobs.forEach((job, index) => {
-        const source = draft.jobs[index] || {};
-        job.uncertainHours = Boolean(source.uncertainHours);
-        job.sourceHeader = source.sourceHeader || "";
-        job.sourceArticle = source.sourceArticle || "";
-        job.sourceTenths = source.sourceTenths;
-        rememberScan(job);
-        if (job.uncertainHours) uncertainMarks.hours.add(job.id);
-      });
-      noteLocalEdit();
-      state.tickets = [created, ...state.tickets.filter((ticket) => ticket.id !== created.id)];
-      state.saving = false;
-      state.photoChoice = false;
-      setStatus("Saved");
-      setError("");
-      if (currentRoute().name === "ticket" && currentRoute().id === id) render({ resetScroll: true });
-      else location.hash = id;
+      await savePhotoTicket(parsed);
     } catch (error) {
       state.saving = false;
       setStatus("");
       setError(error.message || "Could not read the photo. Retake it, or add the ticket yourself.");
       render();
     }
+  }
+
+  async function savePhotoTicket(parsed) {
+    const draft = Logic.ticketDraftFromReading(parsed, Logic.chicagoDate(new Date()));
+    if (!draft) {
+      state.saving = false;
+      setStatus("");
+      state.photoChoice = true;
+      setError("No jobs found in the photo. Retake it, or add the ticket yourself.");
+      render();
+      return;
+    }
+    const id = Logic.ticketId(draft.date, draft.vehicle);
+    if (state.tickets.some((item) => item.id === id)) {
+      state.saving = false;
+      setStatus("");
+      setError("A ticket for this date and vehicle already exists.");
+      render();
+      return;
+    }
+    setStatus("Saving…");
+    const created = await state.api.createTicket({
+      id: id,
+      date: draft.date,
+      vehicle: draft.vehicle,
+      jobs: draft.jobs
+    });
+    created.vehicleUncertain = draft.vehicleUncertain;
+    if (draft.vehicleUncertain) uncertainMarks.vehicles.add(created.id);
+    created.jobs.forEach((job, index) => {
+      const source = draft.jobs[index] || {};
+      job.uncertainHours = Boolean(source.uncertainHours);
+      job.sourceHeader = source.sourceHeader || "";
+      job.sourceArticle = source.sourceArticle || "";
+      job.sourceTenths = source.sourceTenths;
+      rememberScan(job);
+      if (job.uncertainHours) uncertainMarks.hours.add(job.id);
+    });
+    noteLocalEdit();
+    state.tickets = [created, ...state.tickets.filter((item) => item.id !== created.id)];
+    state.saving = false;
+    state.photoChoice = false;
+    setStatus("Saved");
+    setError("");
+    if (currentRoute().name === "ticket" && currentRoute().id === id) render({ resetScroll: true });
+    else location.hash = id;
+  }
+
+  async function mergePhotoIntoTicket(ticket, parsed) {
+    const plan = Logic.mergeParsedJobs(ticket.jobs, parsed.jobs || []);
+    if (!plan.fluidUpdates.length && !plan.added.length) {
+      state.saving = false;
+      setStatus("");
+      setError("Nothing new in that photo.");
+      render();
+      return;
+    }
+    setStatus("Saving…");
+    for (const update of plan.fluidUpdates) {
+      await state.api.updateJob(update.id, { fluids: update.fluids });
+      const job = ticket.jobs.find((item) => item.id === update.id);
+      if (job) job.fluids = update.fluids;
+    }
+    let position = ticket.jobs.reduce((max, job) => Math.max(max, job.position || 0), -1) + 1;
+    for (const job of plan.added) {
+      if (ticket.jobs.length >= 50) break;
+      const created = await state.api.addJob(ticket.id, {
+        name: job.name,
+        tenths: job.tenths,
+        position: position
+      });
+      position += 1;
+      created.fluids = job.fluids || [];
+      created.uncertainHours = job.uncertainHours;
+      created.sourceHeader = job.sourceHeader;
+      created.sourceArticle = job.sourceArticle;
+      created.sourceTenths = job.sourceTenths;
+      if (created.fluids.length) {
+        await state.api.updateJob(created.id, { fluids: created.fluids });
+      }
+      rememberScan(created);
+      if (created.uncertainHours) uncertainMarks.hours.add(created.id);
+      ticket.jobs.push(created);
+    }
+    noteLocalEdit();
+    state.saving = false;
+    setStatus("Saved");
+    setError("");
+    render();
   }
 
   function start(api) {
@@ -3159,9 +3247,18 @@
       multiple: true,
       "aria-hidden": "true"
     });
+    cameraInput = el("input", {
+      type: "file",
+      accept: "image/*",
+      capture: "environment",
+      "aria-hidden": "true"
+    });
     photoInput.style.cssText = "position:fixed;left:-120px;top:0;width:1px;height:1px;opacity:0";
-    photoInput.addEventListener("change", () => { onAddPhotos(); });
+    cameraInput.style.cssText = photoInput.style.cssText;
+    photoInput.addEventListener("change", () => { onLibraryPhotos(); });
+    cameraInput.addEventListener("change", () => { onCameraPhoto(); });
     document.body.appendChild(photoInput);
+    document.body.appendChild(cameraInput);
     const authCallback = Logic.readAuthCallback(location.href);
     state.inviteCode = Logic.readInviteCode(location.href);
     state.inviteStatus = state.inviteCode ? "unknown" : "";

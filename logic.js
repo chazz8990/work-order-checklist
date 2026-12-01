@@ -1227,6 +1227,38 @@
     return updates;
   }
 
+  function mergeParsedJobs(existing, parsed) {
+    const jobs = existing || [];
+    const used = new Set();
+    const added = [];
+    (parsed || []).forEach((incoming) => {
+      if (!incoming || !cleanText(incoming.name)) return;
+      const wanted = foldOcr(incoming.name);
+      let match = -1;
+      jobs.forEach((job, index) => {
+        if (used.has(index) || match >= 0 || !job) return;
+        if (foldOcr(job.name) === wanted) match = index;
+      });
+      if (match >= 0) {
+        used.add(match);
+        return;
+      }
+      added.push({
+        name: cleanText(incoming.name),
+        tenths: incoming.tenths,
+        fluids: cleanFluids(incoming.fluids),
+        uncertainHours: Boolean(incoming.lowConfidence || incoming.uncertainHours),
+        sourceHeader: incoming.sourceHeader || "",
+        sourceArticle: incoming.sourceArticle || "",
+        sourceTenths: incoming.sourceTenths
+      });
+    });
+    return {
+      fluidUpdates: mergeParsedFluids(existing, parsed),
+      added: added
+    };
+  }
+
   function isMissingFluidsColumn(message) {
     const text = String(message || "");
     return /fluids/i.test(text) && /column|schema|does not exist/i.test(text);
@@ -1487,6 +1519,7 @@
     cleanFluids,
     formatFluid,
     mergeParsedFluids,
+    mergeParsedJobs,
     isFluidService,
     parseVehicleDetails,
     vehicleDetailCrop,

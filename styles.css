@@ -318,6 +318,32 @@ button.vehicle-title {
   margin: 0 0 0.8rem;
 }
 
+.add-photo-link {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: 0.15rem;
+}
+
+.page-sheet {
+  position: fixed;
+  z-index: 35;
+  left: max(0.75rem, env(safe-area-inset-left));
+  right: max(0.75rem, env(safe-area-inset-right));
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.9rem;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(16, 32, 51, 0.28);
+}
+
+.page-sheet p { margin: 0; font-weight: 800; }
+
+.page-sheet .button-primary,
+.page-sheet .button-small { width: 100%; }
+
 .hours-button.is-uncertain {
   background: #fff6df;
   border-color: #8a5a00;
