@@ -281,6 +281,48 @@ h3 {
 
 .vehicle-title { font-weight: 800; }
 
+button.vehicle-title {
+  display: block;
+  width: 100%;
+  margin: 0 0 0.35rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1.8rem;
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: left;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-color: rgba(28, 40, 52, 0.28);
+  text-underline-offset: 0.12em;
+}
+
+.vehicle-editor {
+  width: 100%;
+  margin: 0 0 0.35rem;
+  padding: 0.35rem 0.5rem;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 1.4rem;
+  font-weight: 800;
+}
+
+.photo-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0 0 0.8rem;
+}
+
+.hours-button.is-uncertain {
+  background: #fff6df;
+  border-color: #8a5a00;
+}
+
 .ticket-date,
 .ticket-id,
 .progress {

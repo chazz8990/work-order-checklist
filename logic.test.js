@@ -169,10 +169,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261201z/);
-assert.match(index, /logic\.js\?v=20261201z/);
-assert.match(index, /app\.js\?v=20261201z/);
-assert.match(index, /styles\.css\?v=20261201z/);
+assert.match(index, /config\.js\?v=20261202a/);
+assert.match(index, /logic\.js\?v=20261202a/);
+assert.match(index, /app\.js\?v=20261202a/);
+assert.match(index, /styles\.css\?v=20261202a/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
 assert.match(app, /Already have an account\? Log in/);
@@ -418,7 +418,8 @@ assert.match(app, /fluids-chevron/);
 assert.match(app, /class: "fluids-label", text: "Fluids"/);
 assert.doesNotMatch(app, /fluidPreview/);
 assert.match(app, /Add the photo again/);
-assert.match(app, /addRow\(job\.fluids\)/);
+assert.match(app, /ticketDraftFromReading/);
+assert.match(app, /upsertJobNameRule/);
 const crosstrekDetails = [
   "Vehicle Detai1s:",
   "2O25 SUBARU CROSSTREK WILDERNESS",
@@ -459,7 +460,7 @@ assert.match(app, /No fluids saved/);
 assert.strictEqual(tires.jobs[0].tenths, 11);
 assert.strictEqual(tires.jobs[0].lowConfidence, false);
 const garbage = logic.parseWorkOrderText("DOZER SNE WERT SR BOTS LL\nLABOR 217003355");
-assert.strictEqual(garbage.jobs[0].name, "Dozer Sne Wert Sr Bots Ll");
+assert.strictEqual(garbage.jobs[0].name, "Dozer sne wert sr bots ll");
 assert.strictEqual(garbage.jobs[0].lowConfidence, true);
 const aligned = logic.parseWorkOrderText("Alignments 2\n087001111");
 assert.strictEqual(aligned.jobs[0].name, "Alignment");
@@ -468,6 +469,69 @@ const alignCheck = logic.parseWorkOrderText("4 WHEEL AL1GNMENT CHECK\n067003355"
 assert.strictEqual(alignCheck.jobs[0].name, "Alignment check");
 assert.strictEqual(alignCheck.jobs[0].tenths, 6);
 assert.strictEqual(logic.parseWorkOrderText("ALIGN CHK\n067001111").jobs[0].name, "Alignment check");
+const lexusText = [
+  "Vehicle Details:",
+  "2015 LEXUS IS250 BASE",
+  "COMPLETE VEHICLE INSPECTION",
+  "  Battery Test Results",
+  "  Steering, Suspension, Alignment Symptoms Sheet",
+  "  Brakes Symptoms Sheet",
+  "  VEHICLE INSPECTION 057028789 1",
+  "TPMS DIAGNOSTICS",
+  "  ***HIT POTHOLE AND NOW NONE OF THE TPMS SENSORS ARE READING. ALSO HAS SHIMMY IN FRONT. CHECK SUSPENSION***",
+  "  TPMS DIAGNOSTICS LABOR 057007272 1",
+  "VEHICLE NOTES",
+  "  CAUTION: Some models are equipped with uni-directional wheels; before mounting and rotating tires, check owner's manual."
+].join("\n");
+const lexus = logic.parseWorkOrderText(lexusText);
+assert.strictEqual(lexus.vehicle, "2015 Lexus IS250 Base");
+assert.deepStrictEqual(lexus.jobs.map((job) => [job.name, job.tenths]), [
+  ["CVI", 5],
+  ["TPMS diagnostics", 5]
+]);
+const cviSheet = [
+  "COMPLETE VEHICLE INSPECTION",
+  "STEERING, SUSPENSION, ALIGNMENT SYMPTOMS SHEET",
+  "VEHICLE INSPECTION 057028789 1"
+].join("\n");
+assert.deepStrictEqual(logic.parseWorkOrderText(cviSheet).jobs.map((job) => [job.name, job.tenths]), [["CVI", 5]]);
+const carCare = [
+  "CAR CARE PACKAGE",
+  "  COMPLETE VEHICLE INSPECTION",
+  "  Rotate the tires while it is here",
+  "ROTATE THE TIRES",
+  "  TIRE ROTATION - NO CHARGE 007001119",
+  "  CAR CARE PACKAGE 057014321 1"
+].join("\n");
+assert.deepStrictEqual(logic.parseWorkOrderText(carCare).jobs.map((job) => [job.name, job.tenths]), [
+  ["Car care package w/ rotate", 5]
+]);
+const carCareThenRotation = [
+  "CAR CARE PACKAGE",
+  "  Please rotate the tires",
+  "  CAR CARE PACKAGE 057014321 1",
+  "TIRE ROTATION",
+  "  TIRE ROTATION LABOR 087001119"
+].join("\n");
+assert.deepStrictEqual(logic.parseWorkOrderText(carCareThenRotation).jobs.map((job) => [job.name, job.tenths]), [
+  ["Car care package w/ rotate", 5],
+  ["Tire rotation", 8]
+]);
+assert.strictEqual(logic.headerKey("COMPLETE VEHICLE INSPECTION"), "complete vehicle inspection");
+assert.strictEqual(logic.applyJobNameRule([
+  { headerKey: "complete vehicle inspection", name: "Shop inspection" }
+], "COMPLETE VEHICLE INSPECTION", "057028789"), "Shop inspection");
+assert.strictEqual(logic.applyJobNameRule([
+  { headerKey: "complete vehicle inspection", name: "Shop inspection" },
+  { articleNumber: "057028789", name: "Inspection plus" }
+], "COMPLETE VEHICLE INSPECTION", "057028789"), "Inspection plus");
+assert.strictEqual(logic.parseWorkOrderText(cviSheet, {
+  rules: [{ headerKey: "complete vehicle inspection", name: "Shop inspection" }]
+}).jobs[0].name, "Shop inspection");
+assert.strictEqual(logic.ticketDraftFromReading({ jobs: [] }, "2026-12-01"), null);
+const oilDraft = logic.ticketDraftFromReading(logic.parseWorkOrderText("OIL CHANGE\n0W-20 FULL SYNTHETIC OIL 5 QT\n037003355"), "2026-12-01");
+assert.strictEqual(oilDraft.jobs[0].name, "Oil change");
+assert.deepStrictEqual(oilDraft.jobs[0].fluids, [{ name: "0W-20 synthetic", qty: "5", unit: "qt" }]);
 const checkJob = { name: "Alignment check", tenths: 6, checked: true };
 assert.strictEqual(logic.alignmentAction(checkJob), "sell");
 assert.strictEqual(logic.alignmentAction({ name: "Alignment", tenths: 6 }), "");

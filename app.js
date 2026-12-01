@@ -14,6 +14,8 @@
     error: "",
     status: "",
     notice: "",
+    photoChoice: false,
+    nameRules: [],
     loading: false,
     saving: false,
     editing: false,
@@ -24,6 +26,9 @@
   };
 
   const inflight = new Map();
+  const uncertainMarks = { vehicles: new Set(), hours: new Set() };
+  const scanSources = new Map();
+  let photoInput = null;
   let dataGeneration = 0;
   let refreshSeq = 0;
   let started = false;
@@ -133,11 +138,63 @@
       }
     }
     for (const ticket of tickets) {
+      ticket.vehicleUncertain = Boolean(ticket.vehicleUncertain) || uncertainMarks.vehicles.has(ticket.id);
       for (const job of ticket.jobs) {
         if (overrides.has(job.id)) job.checked = overrides.get(job.id);
+        job.uncertainHours = Boolean(job.uncertainHours) || uncertainMarks.hours.has(job.id);
+        const source = scanSources.get(job.id);
+        if (source) {
+          job.sourceHeader = source.header;
+          job.sourceArticle = source.article;
+          job.sourceTenths = source.sourceTenths;
+        }
       }
     }
     return tickets;
+  }
+
+  function rememberScan(job) {
+    if (!job || !job.id) return;
+    if (!job.sourceHeader && !job.sourceArticle) return;
+    scanSources.set(job.id, {
+      header: job.sourceHeader || "",
+      article: job.sourceArticle || "",
+      sourceTenths: job.sourceTenths
+    });
+  }
+
+  function scanSource(job) {
+    return scanSources.get(job.id) || {
+      header: job.sourceHeader || "",
+      article: job.sourceArticle || "",
+      sourceTenths: job.sourceTenths
+    };
+  }
+
+  function putNameRule(rule) {
+    const next = {
+      headerKey: rule.headerKey || "",
+      articleNumber: rule.articleNumber || "",
+      name: Logic.cleanText(rule.name)
+    };
+    if (!next.name) return;
+    state.nameRules = (state.nameRules || []).filter((item) => {
+      if (next.articleNumber) return item.articleNumber !== next.articleNumber;
+      return !(item.headerKey === next.headerKey && !item.articleNumber);
+    });
+    state.nameRules.push(next);
+  }
+
+  async function rememberNameRule(rule) {
+    putNameRule(rule);
+    if (!state.api || typeof state.api.upsertJobNameRule !== "function") return;
+    try {
+      await state.api.upsertJobNameRule(rule);
+    } catch (error) {
+      if (!Logic.isMissingRulesTable(error.message)) {
+        setError(error.message || "Could not save that name for next time.");
+      }
+    }
   }
 
   function asError(error) {
@@ -232,6 +289,7 @@
         if (Object.prototype.hasOwnProperty.call(fields, "completedAt")) patch.completed_at = fields.completedAt || null;
         if (Object.prototype.hasOwnProperty.call(fields, "pausedAt")) patch.paused_at = fields.pausedAt || null;
         if (Object.prototype.hasOwnProperty.call(fields, "rtiAt")) patch.rti_at = fields.rtiAt || null;
+        if (Object.prototype.hasOwnProperty.call(fields, "vehicle")) patch.vehicle = fields.vehicle;
         const { data, error } = await client
           .from("tickets")
           .update(patch)
@@ -320,6 +378,54 @@
           checked: Boolean(data[0].checked),
           position: Number(data[0].position)
         };
+      },
+      async listJobNameRules() {
+        const { data, error } = await client
+          .from("job_name_rules")
+          .select("header_key, article_number, name");
+        if (error && Logic.isMissingRulesTable(error.message)) return [];
+        if (error) throw asError(error);
+        return (data || []).map((row) => ({
+          headerKey: row.header_key || "",
+          articleNumber: row.article_number || "",
+          name: row.name
+        }));
+      },
+      async upsertJobNameRule(rule) {
+        const userId = await userIdFromSession();
+        const headerKey = rule.headerKey || "";
+        const articleNumber = rule.articleNumber || null;
+        const name = Logic.cleanText(rule.name);
+        if (!name) return;
+        let lookup = client.from("job_name_rules").select("id").eq("user_id", userId);
+        lookup = articleNumber
+          ? lookup.eq("article_number", articleNumber)
+          : lookup.eq("header_key", headerKey).is("article_number", null);
+        const existing = await lookup.limit(1);
+        if (existing.error && Logic.isMissingRulesTable(existing.error.message)) return;
+        if (existing.error) throw asError(existing.error);
+        const found = existing.data && existing.data[0];
+        if (found) {
+          const { error } = await client
+            .from("job_name_rules")
+            .update({
+              header_key: headerKey,
+              name: name,
+              updated_at: new Date().toISOString()
+            })
+            .eq("id", found.id);
+          if (error && Logic.isMissingRulesTable(error.message)) return;
+          if (error) throw asError(error);
+          return;
+        }
+        const { error } = await client.from("job_name_rules").insert({
+          user_id: userId,
+          header_key: headerKey,
+          article_number: articleNumber,
+          name: name
+        });
+        if (error && Logic.isMissingRulesTable(error.message)) return;
+        if (error) throw asError(error);
       },
       async deleteJob(jobId) {
         const { data, error } = await client
@@ -506,8 +612,19 @@
     const actions = [
       el("a", { class: "top-link top-home", href: "#", text: "Home" })
     ];
-    if (signedIn && !state.passwordSetup && route.name !== "new") {
-      actions.push(el("a", { href: "#new", class: "top-link", text: "Add ticket" }));
+    if (signedIn && !state.passwordSetup) {
+      actions.push(el("button", {
+        type: "button",
+        class: "top-link",
+        text: "Add ticket",
+        onclick: () => openAddPhotos()
+      }));
+      actions.push(el("button", {
+        type: "button",
+        class: "top-link",
+        text: "Camera",
+        onclick: () => openAddPhotos()
+      }));
     }
     const menuItems = [];
     if (signedIn && !state.passwordSetup && route.name !== "invites") {
@@ -539,6 +656,10 @@
         el("p", { class: "banner", role: "alert", "data-error": "true", text: state.error || "" }),
         el("p", { class: "status", role: "status", "data-status": "true", text: state.status || "" }),
         el("p", { class: "notice", "data-notice": "true", text: state.notice || "" }),
+        state.photoChoice ? el("div", { class: "photo-choice" }, [
+          el("button", { type: "button", class: "button-small", text: "Retake", onclick: () => openAddPhotos() }),
+          el("a", { class: "button-small", href: "#new", text: "Add manually" })
+        ]) : null,
         ...parts
       ])
     ]);
@@ -828,7 +949,13 @@
     ];
     if (!state.tickets.length) {
       blocks.push(el("p", { text: "No tickets yet." }));
-      blocks.push(el("a", { class: "button-primary", href: "#new", text: "Add ticket" }));
+      blocks.push(el("button", {
+        type: "button",
+        class: "button-primary",
+        text: "Add ticket",
+        onclick: () => openAddPhotos()
+      }));
+      blocks.push(el("a", { class: "text-button", href: "#new", text: "Add manually" }));
       return blocks;
     }
     const paid = new Map(Logic.paidWeeks(state.tickets).map((week) => [week.sunday, week]));
@@ -1380,6 +1507,16 @@
         await saveJobPatch(ticket, job, { hours: Logic.formatHours(tenths) }, () => {
           job.tenths = tenths;
         });
+        const source = scanSource(job);
+        if (source.article && source.sourceTenths != null && tenths !== source.sourceTenths) {
+          rememberNameRule({
+            headerKey: source.header ? Logic.headerKey(source.header) : "",
+            articleNumber: source.article,
+            name: job.name
+          });
+        }
+        uncertainMarks.hours.delete(job.id);
+        job.uncertainHours = false;
         restore();
       } catch (error) {
         closed = false;
@@ -1406,7 +1543,7 @@
   function hoursButton(ticket, job) {
     const button = el("button", {
       type: "button",
-      class: "hours-button",
+      class: job.uncertainHours ? "hours-button is-uncertain" : "hours-button",
       text: Logic.formatHours(job.tenths) + " hrs",
       "aria-label": "Edit hours for " + job.name
     });
@@ -1453,6 +1590,14 @@
         await saveJobPatch(ticket, job, { name }, () => {
           job.name = name;
         });
+        const source = scanSource(job);
+        if (source.header) {
+          rememberNameRule({
+            headerKey: Logic.headerKey(source.header),
+            articleNumber: "",
+            name: name
+          });
+        }
         restore();
       } catch (error) {
         closed = false;
@@ -1921,6 +2066,86 @@
     }
   }
 
+  function vehicleTitle(ticket) {
+    const title = el("button", {
+      type: "button",
+      class: "vehicle-title",
+      text: ticket.vehicle,
+      "aria-label": "Edit vehicle"
+    });
+    title.addEventListener("click", () => beginVehicleEdit(ticket, title));
+    const block = el("div", { class: "vehicle-block" }, [title]);
+    if (ticket.vehicleUncertain) {
+      block.append(el("p", { class: "uncertain-note", text: "Check vehicle" }));
+    }
+    return block;
+  }
+
+  function beginVehicleEdit(ticket, title) {
+    const input = el("input", {
+      class: "vehicle-editor",
+      type: "text",
+      maxlength: "120",
+      value: ticket.vehicle,
+      "aria-label": "Vehicle"
+    });
+    title.replaceWith(input);
+    input.focus();
+    input.select();
+    let closed = false;
+    function restore() {
+      const next = vehicleTitle(ticket);
+      const parent = input.parentElement;
+      if (parent && parent.classList.contains("vehicle-block")) parent.replaceWith(next);
+      else input.replaceWith(next);
+    }
+    async function commit() {
+      if (closed) return;
+      const vehicle = Logic.cleanText(input.value);
+      if (!vehicle) {
+        setError("Enter a vehicle.");
+        return;
+      }
+      if (vehicle === ticket.vehicle) {
+        closed = true;
+        uncertainMarks.vehicles.delete(ticket.id);
+        ticket.vehicleUncertain = false;
+        restore();
+        return;
+      }
+      closed = true;
+      const previous = ticket.vehicle;
+      ticket.vehicle = vehicle;
+      ticket.vehicleUncertain = false;
+      uncertainMarks.vehicles.delete(ticket.id);
+      noteLocalEdit();
+      setStatus("Saving…");
+      try {
+        await state.api.patchTicket(ticket.id, { vehicle: vehicle });
+        setStatus("Saved");
+        setError("");
+        render();
+      } catch (error) {
+        ticket.vehicle = previous;
+        setStatus("");
+        setError(error.message || "Could not save the vehicle.");
+        render();
+      }
+    }
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commit();
+      }
+      if (event.key === "Escape") {
+        closed = true;
+        setError("");
+        restore();
+      }
+    });
+    input.addEventListener("blur", () => commit());
+  }
+
   function photoFluidsBox(ticket) {
     const input = el("input", {
       class: "photo-input",
@@ -2090,7 +2315,7 @@
     ]);
     return [
       el("p", { class: "back" }, [el("a", { href: "#", text: "All tickets" })]),
-      el("h1", { class: "vehicle-title", text: ticket.vehicle }),
+      vehicleTitle(ticket),
       el("p", { class: "ticket-date", text: Logic.formatLongDate(ticket.date) }),
       summary,
       el("p", { class: "progress", "data-progress": "true", text: Logic.progressLabel(ticket) }),
@@ -2253,7 +2478,10 @@
         try {
           const result = await worker.recognize(prepared.image, {}, { blocks: true });
           data = result && result.data;
-          const parsed = Logic.parseWorkOrderText(data ? data.text : "", { tokens: tokensFromOcr(data) });
+          const parsed = Logic.parseWorkOrderText(data ? data.text : "", {
+            tokens: tokensFromOcr(data),
+            rules: state.nameRules
+          });
           if (index === 0 && prepared.vehicleImage) {
             const vehicleResult = await worker.recognize(prepared.vehicleImage, {}, { blocks: true });
             const vehicleText = vehicleResult && vehicleResult.data ? vehicleResult.data.text : "";
@@ -2440,96 +2668,16 @@
     addRow();
     enableJobDrag(list, ".edit-job");
 
-    const photoInput = el("input", {
-      id: "work-order-photos",
-      class: "photo-input",
-      type: "file",
-      accept: "image/*",
-      multiple: true
-    });
-    const photoButton = el("button", {
-      type: "button",
-      class: "button-small photo-button",
-      text: "Add photos"
-    });
-    photoButton.addEventListener("click", () => {
-      photoInput.click();
-    });
-    const photoBox = el("div", { class: "photo-box" }, [
-      el("p", { class: "photo-title", text: "Add from photo" }),
-      el("p", { class: "lede", text: "On iPhone, choose Photo Library, Take Photo, or a file. Photos stay on this device and are discarded after reading." }),
-      el("div", { class: "photo-picker" }, [photoButton, photoInput]),
-      el("p", { class: "photo-progress", "data-photo-progress": "true", text: "" })
-    ]);
-
-    function fillFromPhoto(parsed) {
-      vehicleInput.classList.remove("is-uncertain");
-      const vehicleField = vehicleInput.closest(".field");
-      if (vehicleField) {
-        vehicleField.querySelectorAll(".uncertain-note").forEach((note) => note.remove());
-      }
-      if (parsed.vehicle) {
-        vehicleInput.value = parsed.vehicle;
-        if (parsed.vehicleConfident === false && vehicleField) {
-          vehicleInput.classList.add("is-uncertain");
-          vehicleField.append(el("p", { class: "uncertain-note", text: "Check vehicle" }));
-        }
-      }
-      if (parsed.date) {
-        dateInput.value = parsed.date;
-        dateInput.dispatchEvent(new Event("change"));
-      }
-      if (!parsed.jobs.length) {
-        setError("No labor lines found in the photo. Add the jobs yourself.");
-        updateLive();
-        return;
-      }
-      list.replaceChildren();
-      parsed.jobs.forEach((job) => {
-        const row = addRow(job.fluids);
-        row.querySelector(".job-name-input").value = job.name;
-        row.querySelector(".job-hours-input").value = Logic.formatHours(job.tenths);
-        refreshSoldButton(row);
-        if (job.lowConfidence) {
-          row.classList.add("is-uncertain");
-          row.append(el("p", { class: "uncertain-note", text: "Check this line" }));
-        }
-      });
-      setError("");
-      state.notice = "Review the jobs before saving.";
-      const notice = document.querySelector("[data-notice]");
-      if (notice) notice.textContent = state.notice;
-      updateLive();
-    }
-
-    photoInput.addEventListener("change", async () => {
-      const files = Array.from(photoInput.files || []);
-      photoInput.value = "";
-      if (!files.length || state.saving) return;
-      state.saving = true;
-      setError("");
-      const progress = photoBox.querySelector("[data-photo-progress]");
-      try {
-        const parsed = await readWorkOrderPhotos(files, (update) => {
-          const current = (update.index || 0) + 1;
-          const count = update.count || files.length;
-          const percent = Math.round((update.progress || 0) * 100);
-          if (progress) progress.textContent = "Reading photo " + current + " of " + count + "… " + percent + "%";
-        });
-        if (progress) progress.textContent = "";
-        fillFromPhoto(parsed);
-      } catch (error) {
-        if (progress) progress.textContent = "";
-        setError(error.message || "Could not read the photo. Add the jobs yourself.");
-      } finally {
-        state.saving = false;
-      }
-    });
-
     const form = el("form", { id: "ticket-form", class: "card" }, [
       el("h1", { text: "Add ticket" }),
       el("p", { class: "back" }, [el("a", { href: "#", text: "All tickets" })]),
-      photoBox,
+      el("p", { class: "lede", text: "Type the jobs here, or use Add ticket or Camera to read a photo and save it in one step." }),
+      el("button", {
+        type: "button",
+        class: "button-small",
+        text: "Camera",
+        onclick: () => openAddPhotos()
+      }),
       el("label", { class: "field" }, [el("span", { text: "Vehicle" }), vehicleInput]),
       el("label", { class: "field" }, [el("span", { text: "Date" }), dateInput]),
       el("label", { class: "check-field" }, [
@@ -2837,6 +2985,14 @@
     }
     try {
       const tickets = await state.api.listTickets();
+      if (typeof state.api.listJobNameRules === "function") {
+        try {
+          state.nameRules = await state.api.listJobNameRules();
+        } catch (rulesError) {
+          if (!Logic.isMissingRulesTable(rulesError.message)) throw rulesError;
+          state.nameRules = [];
+        }
+      }
       if (seq !== refreshSeq || genAtStart !== dataGeneration || !state.session) return;
       state.tickets = overlayInflight(tickets);
       state.error = "";
@@ -2855,6 +3011,7 @@
     state.editing = route.name === "new";
     state.status = "";
     state.error = "";
+    state.photoChoice = false;
     if (route.name === "ticket" && state.session && !state.tickets.some((ticket) => ticket.id === route.id)) {
       state.loading = true;
     }
@@ -2916,6 +3073,78 @@
     }
   }
 
+  function openAddPhotos() {
+    if (!state.session || state.saving || state.passwordSetup) return;
+    state.photoChoice = false;
+    if (photoInput) photoInput.click();
+  }
+
+  async function onAddPhotos() {
+    const files = Array.from(photoInput.files || []);
+    photoInput.value = "";
+    if (!files.length || state.saving) return;
+    state.saving = true;
+    state.photoChoice = false;
+    setError("");
+    setStatus("Reading photo…");
+    try {
+      const parsed = await readWorkOrderPhotos(files, (update) => {
+        const current = (update.index || 0) + 1;
+        const count = update.count || files.length;
+        const percent = Math.round((update.progress || 0) * 100);
+        setStatus("Reading photo " + current + " of " + count + "… " + percent + "%");
+      });
+      const draft = Logic.ticketDraftFromReading(parsed, Logic.chicagoDate(new Date()));
+      if (!draft) {
+        state.saving = false;
+        setStatus("");
+        state.photoChoice = true;
+        setError("No jobs found in the photo. Retake it, or add the ticket yourself.");
+        render();
+        return;
+      }
+      const id = Logic.ticketId(draft.date, draft.vehicle);
+      if (state.tickets.some((ticket) => ticket.id === id)) {
+        state.saving = false;
+        setStatus("");
+        setError("A ticket for this date and vehicle already exists.");
+        render();
+        return;
+      }
+      setStatus("Saving…");
+      const created = await state.api.createTicket({
+        id: id,
+        date: draft.date,
+        vehicle: draft.vehicle,
+        jobs: draft.jobs
+      });
+      created.vehicleUncertain = draft.vehicleUncertain;
+      if (draft.vehicleUncertain) uncertainMarks.vehicles.add(created.id);
+      created.jobs.forEach((job, index) => {
+        const source = draft.jobs[index] || {};
+        job.uncertainHours = Boolean(source.uncertainHours);
+        job.sourceHeader = source.sourceHeader || "";
+        job.sourceArticle = source.sourceArticle || "";
+        job.sourceTenths = source.sourceTenths;
+        rememberScan(job);
+        if (job.uncertainHours) uncertainMarks.hours.add(job.id);
+      });
+      noteLocalEdit();
+      state.tickets = [created, ...state.tickets.filter((ticket) => ticket.id !== created.id)];
+      state.saving = false;
+      state.photoChoice = false;
+      setStatus("Saved");
+      setError("");
+      if (currentRoute().name === "ticket" && currentRoute().id === id) render({ resetScroll: true });
+      else location.hash = id;
+    } catch (error) {
+      state.saving = false;
+      setStatus("");
+      setError(error.message || "Could not read the photo. Retake it, or add the ticket yourself.");
+      render();
+    }
+  }
+
   function start(api) {
     if (started) return;
     if (!Logic) {
@@ -2924,6 +3153,15 @@
     }
     started = true;
     state.api = api;
+    photoInput = el("input", {
+      type: "file",
+      accept: "image/*",
+      multiple: true,
+      "aria-hidden": "true"
+    });
+    photoInput.style.cssText = "position:fixed;left:-120px;top:0;width:1px;height:1px;opacity:0";
+    photoInput.addEventListener("change", () => { onAddPhotos(); });
+    document.body.appendChild(photoInput);
     const authCallback = Logic.readAuthCallback(location.href);
     state.inviteCode = Logic.readInviteCode(location.href);
     state.inviteStatus = state.inviteCode ? "unknown" : "";
