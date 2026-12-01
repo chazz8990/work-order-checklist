@@ -1072,6 +1072,57 @@
     return amount ? fluid.name + ": " + amount : fluid.name;
   }
 
+  function fluidPreview(fluids) {
+    const clean = cleanFluids(fluids);
+    if (!clean.length) return "Fluids · none";
+    const bits = clean.map((fluid) => {
+      const viscosity = String(fluid.name).match(/\d{1,2}\s*W\s*-?\s*\d{2,3}/i);
+      let label = fluid.name;
+      if (viscosity) {
+        label = viscosity[0].toUpperCase().replace(/\s+/g, "").replace(/W-?/i, "W-");
+      }
+      const amount = [fluid.qty, fluid.unit].filter(Boolean).join(" ");
+      return amount ? label + " " + amount : label;
+    });
+    return "Fluids · " + bits.join(", ");
+  }
+
+  function mergeParsedFluids(existing, parsed) {
+    const jobs = existing || [];
+    const used = new Set();
+    const updates = [];
+    (parsed || []).forEach((incoming) => {
+      if (!incoming) return;
+      const fluids = cleanFluids(incoming.fluids);
+      if (!fluids.length) return;
+      const wanted = foldOcr(incoming.name);
+      const candidates = [];
+      jobs.forEach((job, index) => {
+        if (used.has(index) || !job) return;
+        if (foldOcr(job.name) !== wanted) return;
+        candidates.push(index);
+      });
+      if (!candidates.length) return;
+      let index = candidates[0];
+      if (incoming.tenths != null) {
+        const exact = candidates.find((item) => jobs[item].tenths === incoming.tenths);
+        if (exact != null) index = exact;
+      }
+      used.add(index);
+      const current = cleanFluids(jobs[index].fluids);
+      const merged = current.slice();
+      fluids.forEach((fluid) => {
+        const key = fluid.name.toLowerCase() + "|" + fluid.qty + "|" + fluid.unit;
+        if (merged.some((item) => item.name.toLowerCase() + "|" + item.qty + "|" + item.unit === key)) return;
+        merged.push(fluid);
+      });
+      const capped = merged.slice(0, 8);
+      if (capped.length === current.length) return;
+      updates.push({ id: jobs[index].id, fluids: capped });
+    });
+    return updates;
+  }
+
   function isMissingFluidsColumn(message) {
     const text = String(message || "");
     return /fluids/i.test(text) && /column|schema|does not exist/i.test(text);
@@ -1255,6 +1306,8 @@
     parseFluidAmount,
     cleanFluids,
     formatFluid,
+    fluidPreview,
+    mergeParsedFluids,
     isFluidService,
     parseVehicleDetails,
     vehicleDetailCrop,

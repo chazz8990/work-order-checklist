@@ -169,10 +169,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261201w/);
-assert.match(index, /logic\.js\?v=20261201w/);
-assert.match(index, /app\.js\?v=20261201w/);
-assert.match(index, /styles\.css\?v=20261201w/);
+assert.match(index, /config\.js\?v=20261201x/);
+assert.match(index, /logic\.js\?v=20261201x/);
+assert.match(index, /app\.js\?v=20261201x/);
+assert.match(index, /styles\.css\?v=20261201x/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
 assert.match(app, /Already have an account\? Log in/);
@@ -386,6 +386,40 @@ assert.strictEqual(logic.isFluidService("Brake fluid exchange"), true);
 assert.strictEqual(logic.isFluidService("Power steering flush"), true);
 assert.strictEqual(logic.isFluidService("Spark plugs"), false);
 assert.strictEqual(logic.isFluidService("Tires"), false);
+assert.strictEqual(logic.fluidPreview([]), "Fluids · none");
+assert.strictEqual(logic.fluidPreview(null), "Fluids · none");
+assert.strictEqual(logic.fluidPreview([{ name: "0W-20 synthetic", qty: "5", unit: "qt" }]), "Fluids · 0W-20 5 qt");
+const existingJobs = [
+  { id: "oil", name: "Oil change", tenths: 3, fluids: null },
+  { id: "plugs", name: "Spark plugs", tenths: 18, fluids: [] },
+  { id: "coolant", name: "Coolant flush", tenths: 8, fluids: [{ name: "Coolant", qty: "1", unit: "gal" }] }
+];
+const rescanned = logic.parseWorkOrderText([
+  "OIL CHANGE",
+  "0W-20 FULL SYNTHETIC OIL 5 QT",
+  "037003355",
+  "SPARK PLUGS",
+  "187042455",
+  "COOLANT FLUSH",
+  "COOLANT 50/50 007075078 75 1.5 GAL",
+  "087003302",
+  "BRAKE FLUID EXCHANGE",
+  "DOT 3/4 BRAKE FLUID 007075078 75 1 QT",
+  "077086967"
+].join("\n"));
+assert.deepStrictEqual(rescanned.jobs[0].fluids, [{ name: "0W-20 synthetic", qty: "5", unit: "qt" }]);
+const fluidUpdates = logic.mergeParsedFluids(existingJobs, rescanned.jobs);
+assert.deepStrictEqual(fluidUpdates.map((item) => item.id), ["oil", "coolant"]);
+assert.deepStrictEqual(fluidUpdates[0].fluids, [{ name: "0W-20 synthetic", qty: "5", unit: "qt" }]);
+assert.deepStrictEqual(fluidUpdates[1].fluids, [
+  { name: "Coolant", qty: "1", unit: "gal" },
+  { name: "Coolant", qty: "1.5", unit: "gal" }
+]);
+const alreadyFilled = existingJobs.map((job) => job.id === "oil" ? { id: job.id, name: job.name, tenths: job.tenths, fluids: fluidUpdates[0].fluids } : job);
+assert.strictEqual(logic.mergeParsedFluids(alreadyFilled, [{ name: "Oil change", tenths: 3, fluids: fluidUpdates[0].fluids }]).length, 0);
+assert.match(app, /fluids-chevron/);
+assert.match(app, /Add the photo again/);
+assert.match(app, /addRow\(job\.fluids\)/);
 const crosstrekDetails = [
   "Vehicle Detai1s:",
   "2O25 SUBARU CROSSTREK WILDERNESS",
