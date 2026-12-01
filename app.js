@@ -1027,6 +1027,10 @@
       el("p", { class: "back" }, [el("a", { href: "#", text: "All tickets" })]),
       el("h1", { class: "vehicle-title", text: ticket.vehicle }),
       el("p", { class: "ticket-date", text: Logic.formatLongDate(ticket.date) }),
+      el("p", { class: "ticket-total" }, [
+        "Total ",
+        el("strong", { "data-total": "true", text: Logic.formatHours(total) + " hrs" })
+      ]),
       el("p", { class: "progress", "data-progress": "true", text: Logic.progressLabel(ticket) }),
       el("p", { class: "ticket-id", text: "#" + ticket.id }),
       ...rows,
@@ -1047,11 +1051,7 @@
       addJobForm,
       el("div", { class: "totals" }, [
         el("span", {}, ["Done ", el("strong", { "data-done": "true", text: Logic.formatHours(done) + " hrs" })]),
-        el("span", {}, ["Left ", el("strong", { "data-left": "true", text: Logic.formatHours(total - done) + " hrs" })]),
-        el("span", { class: "total-main" }, [
-          "Total ",
-          el("strong", { "data-total": "true", text: Logic.formatHours(total) + " hrs" })
-        ])
+        el("span", {}, ["Left ", el("strong", { "data-left": "true", text: Logic.formatHours(total - done) + " hrs" })])
       ])
     ];
   }
@@ -1081,6 +1081,34 @@
     return tokens;
   }
 
+  async function photoForReader(file) {
+    if (typeof createImageBitmap !== "function") return { image: file, release: function () {} };
+    let bitmap = null;
+    try {
+      bitmap = await createImageBitmap(file);
+    } catch (error) {
+      return { image: file, release: function () {} };
+    }
+    try {
+      const size = Logic.ocrImageSize(bitmap.width, bitmap.height, 2000);
+      const canvas = document.createElement("canvas");
+      canvas.width = size.width;
+      canvas.height = size.height;
+      const context = canvas.getContext("2d", { alpha: false });
+      if (!context) return { image: file, release: function () {} };
+      context.drawImage(bitmap, 0, 0, size.width, size.height);
+      return {
+        image: canvas,
+        release: function () {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+      };
+    } finally {
+      if (bitmap && typeof bitmap.close === "function") bitmap.close();
+    }
+  }
+
   async function readWorkOrderPhotos(files, onProgress) {
     const mod = await import(TESSERACT_CDN);
     if (typeof mod.createWorker !== "function") throw new Error("The reader did not load.");
@@ -1097,9 +1125,17 @@
     try {
       for (let index = 0; index < files.length; index += 1) {
         onProgress({ index, count: files.length, progress: 0 });
-        const result = await worker.recognize(files[index], {}, { blocks: true });
-        const data = result && result.data;
-        parts.push(Logic.parseWorkOrderText(data ? data.text : "", { tokens: tokensFromOcr(data) }));
+        const prepared = await photoForReader(files[index]);
+        files[index] = null;
+        let data = null;
+        try {
+          const result = await worker.recognize(prepared.image, {}, { blocks: true });
+          data = result && result.data;
+          parts.push(Logic.parseWorkOrderText(data ? data.text : "", { tokens: tokensFromOcr(data) }));
+        } finally {
+          prepared.release();
+          data = null;
+        }
       }
     } finally {
       await worker.terminate();
@@ -1190,13 +1226,12 @@
       id: "work-order-photos",
       type: "file",
       accept: "image/*",
-      multiple: true,
-      capture: "environment"
+      multiple: true
     });
     const photoBox = el("div", { class: "photo-box" }, [
       el("p", { class: "photo-title", text: "Add from photo" }),
-      el("p", { class: "lede", text: "Take or choose photos of the work order. They stay on this device and are discarded after reading." }),
-      el("label", { class: "button-small photo-label", text: "Choose photos" }, [photoInput]),
+      el("p", { class: "lede", text: "On iPhone, choose Photo Library, Take Photo, or a file. Photos stay on this device and are discarded after reading." }),
+      el("label", { class: "button-small photo-label", text: "Add photos" }, [photoInput]),
       el("p", { class: "photo-progress", "data-photo-progress": "true", text: "" })
     ]);
 
