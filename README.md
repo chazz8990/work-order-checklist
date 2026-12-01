@@ -119,7 +119,7 @@ Tapping the job name toggles it. The hours button, **Edit name**, and **Delete**
 
 ## Add from photo
 
-On **Add ticket**, use **Add photos**. The picker offers the photo library, the camera, and files. Large or HEIC pictures are drawn onto a canvas in the browser and scaled down before reading. The pictures are then discarded. They are not uploaded, not saved in Supabase, and not written to localStorage. A 9-digit article number is labor: the first two digits are the hours (03 is 0.3, 18 is 1.8). Numbers that start with 00 are skipped. The form fills in so you can correct a misread before saving. A line marked **Check this line** had a low-confidence number.
+**Add ticket** and **Camera** open the photo library, the camera, or files. Several photos are read in the order you picked them, then the ticket is saved and the checklist opens. The pictures are discarded. They are not uploaded, not saved in Supabase, and not written to localStorage. If the photo has no labor lines, nothing is saved: retake it or **Add manually**. A 9-digit article number is labor: the first two digits are the hours (05 is 0.5). Numbers that start with 00 are skipped. An unsure vehicle shows **Check vehicle** on the ticket, and an unsure hours read is highlighted. Tap the vehicle name, the hours, **Edit name**, **Delete**, or **Fluids** to fix them. A Complete Vehicle Inspection stays **Vehicle inspection** even when the symptoms sheet mentions alignment. Renaming a scanned job, or changing hours away from the article number, remembers that name for the next scan. Run `supabase/migrations/20261202010000_job_name_rules.sql` before those memories can be saved.
 
 ## Passwords
 
@@ -180,7 +180,7 @@ Sign out on a shared computer when the list is done. After the invites migration
 node logic.test.js
 ```
 
-GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201z`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
+GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261202a`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
 
 A ticket that is already **Completed** can be marked **RTI** on a chosen date. Its hours then count in that RTI week, and **Undo RTI** puts them back in the completed week.
 
