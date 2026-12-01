@@ -1122,18 +1122,6 @@
     }
   }
 
-  async function copyLink(id) {
-    const url = new URL(location.href);
-    url.search = "";
-    url.hash = id;
-    try {
-      await navigator.clipboard.writeText(url.toString());
-      setStatus("Link copied");
-    } catch (error) {
-      setStatus(url.toString());
-    }
-  }
-
   function stopToggle(event) {
     event.stopPropagation();
   }
@@ -1623,12 +1611,6 @@
           class: "button-small",
           text: "Uncheck all",
           onclick: () => uncheckAll(ticket)
-        }),
-        el("button", {
-          type: "button",
-          class: "button-small",
-          text: "Copy link",
-          onclick: () => copyLink(ticket.id)
         })
       ]),
       addJobForm
