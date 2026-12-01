@@ -491,6 +491,36 @@ html[data-screen="rows"] .pane .ticket-summary {
 
 .job-tools { grid-column: 1 / -1; }
 
+.fluids { grid-column: 1 / -1; }
+
+.fluids summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.fluid-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6.5rem auto;
+  gap: 0.35rem;
+  align-items: center;
+  margin: 0.35rem 0;
+}
+
+.fluid-name,
+.fluid-amount {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.4rem 0.55rem;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.job-fluids { grid-column: 1 / -1; }
+
 .sold-alignment {
   grid-column: 1 / -1;
   min-height: 44px;
