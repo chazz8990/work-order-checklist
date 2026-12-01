@@ -148,6 +148,8 @@ const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
 assert.match(app, /detectSessionInUrl:\s*Boolean\(authCallback\)/);
 assert.match(app, /@supabase\/supabase-js@2\.120\.0/);
 assert.match(app, /tesseract\.js@7\.0\.0/);
+assert.match(app, /mod\.default/);
+assert.match(app, /tesseract\.js-core@7\.0\.0/);
 assert.match(app, /accept: "image\/\*"/);
 assert.doesNotMatch(app, /capture:/);
 assert.deepStrictEqual(logic.ocrImageSize(4032, 3024, 2000), { width: 2000, height: 1500 });
@@ -157,10 +159,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261201b/);
-assert.match(index, /logic\.js\?v=20261201b/);
-assert.match(index, /app\.js\?v=20261201b/);
-assert.match(index, /styles\.css\?v=20261201b/);
+assert.match(index, /config\.js\?v=20261201c/);
+assert.match(index, /logic\.js\?v=20261201c/);
+assert.match(index, /app\.js\?v=20261201c/);
+assert.match(index, /styles\.css\?v=20261201c/);
 assert.match(app, /photoInput\.click\(\)/);
 assert.doesNotMatch(fs.readFileSync(path.join(root, "styles.css"), "utf8"), /clip:\s*rect/);
 

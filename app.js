@@ -1111,8 +1111,9 @@
 
   async function readWorkOrderPhotos(files, onProgress) {
     const mod = await import(TESSERACT_CDN);
-    if (typeof mod.createWorker !== "function") throw new Error("The reader did not load.");
-    const worker = await mod.createWorker("eng", 1, {
+    const Tesseract = (mod && typeof mod.createWorker === "function") ? mod : mod.default;
+    if (!Tesseract || typeof Tesseract.createWorker !== "function") throw new Error("The reader did not load.");
+    const worker = await Tesseract.createWorker("eng", 1, {
       workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/worker.min.js",
       corePath: "https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0",
       logger(message) {
