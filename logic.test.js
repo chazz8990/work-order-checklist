@@ -169,10 +169,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261201q/);
-assert.match(index, /logic\.js\?v=20261201q/);
-assert.match(index, /app\.js\?v=20261201q/);
-assert.match(index, /styles\.css\?v=20261201q/);
+assert.match(index, /config\.js\?v=20261201r/);
+assert.match(index, /logic\.js\?v=20261201r/);
+assert.match(index, /app\.js\?v=20261201r/);
+assert.match(index, /styles\.css\?v=20261201r/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
 assert.match(app, /Already have an account\? Log in/);
@@ -580,6 +580,32 @@ assert.strictEqual(paidSun.rtiTenths, 12);
 assert.strictEqual(paidSun.completedTenths, 0);
 assert.strictEqual(paidSun.paidTenths, 12);
 assert.strictEqual(logic.groupCompletedByPayWeek([rtiSaturday, finishedSaturday]).reduce((sum, week) => sum + week.totalTenths, 0), 21);
+
+const completedThenRti = {
+  id: "done-then-rti",
+  date: "2026-12-01",
+  vehicle: "2018 Honda Civic",
+  completedAt: logic.chicagoNoon("2026-12-05"),
+  rtiAt: null,
+  jobs: [{ name: "Brakes", tenths: 21, checked: true }]
+};
+assert.strictEqual(logic.ticketList(completedThenRti), "completed");
+assert.strictEqual(logic.groupCompletedByPayWeek([completedThenRti])[0].label, "Week of Nov 30 \u2013 Dec 5, 2026");
+assert.strictEqual(logic.groupCompletedByPayWeek([completedThenRti])[0].totalTenths, 21);
+assert.strictEqual(logic.groupRtiByPayWeek([completedThenRti]).length, 0);
+const keptCompletedAt = completedThenRti.completedAt;
+completedThenRti.rtiAt = logic.chicagoNoon("2026-12-06");
+assert.strictEqual(completedThenRti.completedAt, keptCompletedAt);
+assert.strictEqual(logic.ticketList(completedThenRti), "rti");
+assert.strictEqual(logic.creditOf(completedThenRti).kind, "rti");
+assert.strictEqual(logic.groupCompletedByPayWeek([completedThenRti]).length, 0);
+assert.strictEqual(logic.groupRtiByPayWeek([completedThenRti])[0].label, "Week of Dec 7 \u2013 12, 2026");
+assert.strictEqual(logic.groupRtiByPayWeek([completedThenRti])[0].totalTenths, 21);
+completedThenRti.rtiAt = null;
+assert.strictEqual(logic.ticketList(completedThenRti), "completed");
+assert.strictEqual(logic.groupRtiByPayWeek([completedThenRti]).length, 0);
+assert.strictEqual(logic.groupCompletedByPayWeek([completedThenRti])[0].label, "Week of Nov 30 \u2013 Dec 5, 2026");
+assert.strictEqual(logic.groupCompletedByPayWeek([completedThenRti])[0].totalTenths, 21);
 
 const pauseSql = fs.readFileSync(path.join(root, "supabase/migrations/20261201220000_pause_rti.sql"), "utf8");
 assert.match(pauseSql, /add column if not exists paused_at timestamptz/);
