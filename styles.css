@@ -577,9 +577,41 @@ input.is-uncertain {
 .fluids summary {
   display: flex;
   align-items: center;
+  gap: 0.45rem;
   min-height: 44px;
+  margin: 0.15rem 0;
+  padding: 0.35rem 0.75rem;
+  background: #fff;
+  border: 2px solid var(--green);
+  border-radius: 999px;
   font-weight: 800;
+  list-style: none;
   cursor: pointer;
+}
+
+.fluids summary::-webkit-details-marker { display: none; }
+
+.fluids summary::marker { content: ""; }
+
+.fluids-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fluids-chevron {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  transition: transform 180ms ease;
+}
+
+.fluids[open] .fluids-chevron { transform: rotate(180deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .fluids-chevron { transition: none; }
 }
 
 .fluid-row {

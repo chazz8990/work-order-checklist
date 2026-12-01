@@ -1254,8 +1254,23 @@
       }
     });
     editor.append(save);
+    const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    chevron.setAttribute("class", "fluids-chevron");
+    chevron.setAttribute("viewBox", "0 0 20 20");
+    chevron.setAttribute("aria-hidden", "true");
+    const mark = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    mark.setAttribute("d", "M5 7.5 10 12.5 15 7.5");
+    mark.setAttribute("fill", "none");
+    mark.setAttribute("stroke", "currentColor");
+    mark.setAttribute("stroke-width", "2.4");
+    mark.setAttribute("stroke-linecap", "round");
+    mark.setAttribute("stroke-linejoin", "round");
+    chevron.append(mark);
     const details = el("details", { class: "fluids", open: open }, [
-      el("summary", { text: "Fluids" }),
+      el("summary", {}, [
+        el("span", { class: "fluids-label", text: Logic.fluidPreview(job.fluids) }),
+        chevron
+      ]),
       editor
     ]);
     details.addEventListener("click", stopToggle);
@@ -1906,6 +1921,69 @@
     }
   }
 
+  function photoFluidsBox(ticket) {
+    const input = el("input", {
+      class: "photo-input",
+      type: "file",
+      accept: "image/*",
+      multiple: true
+    });
+    const button = el("button", {
+      type: "button",
+      class: "button-small photo-button",
+      text: "Add the photo again"
+    });
+    const progress = el("p", { class: "photo-progress", text: "" });
+    button.addEventListener("click", () => input.click());
+    input.addEventListener("change", async () => {
+      const files = Array.from(input.files || []);
+      input.value = "";
+      if (!files.length || state.saving) return;
+      state.saving = true;
+      setError("");
+      try {
+        const parsed = await readWorkOrderPhotos(files, (update) => {
+          const current = (update.index || 0) + 1;
+          const count = update.count || files.length;
+          const percent = Math.round((update.progress || 0) * 100);
+          progress.textContent = "Reading photo " + current + " of " + count + "… " + percent + "%";
+        });
+        progress.textContent = "";
+        const updates = Logic.mergeParsedFluids(ticket.jobs, parsed.jobs || []);
+        if (!updates.length) {
+          setError("No new fluids from that photo matched the jobs on this ticket.");
+          return;
+        }
+        setStatus("Saving…");
+        for (const update of updates) {
+          await state.api.updateJob(update.id, { fluids: update.fluids });
+          const job = ticket.jobs.find((item) => item.id === update.id);
+          if (job) job.fluids = update.fluids;
+        }
+        noteLocalEdit();
+        setStatus("Saved");
+        setError("");
+        render();
+      } catch (error) {
+        progress.textContent = "";
+        setStatus("");
+        setError(error.message || "Could not read the photo.");
+        render();
+      } finally {
+        state.saving = false;
+      }
+    });
+    return el("div", { class: "photo-box" }, [
+      el("p", { class: "photo-title", text: "Fluids from the photo" }),
+      el("p", {
+        class: "lede",
+        text: "The original photo was not saved. Add it again to fill in fluids on the jobs already here. Matching jobs are not duplicated, and the photo is discarded after reading."
+      }),
+      el("div", { class: "photo-picker" }, [button, input]),
+      progress
+    ]);
+  }
+
   function ticketBlocks(id) {
     const ticket = state.tickets.find((item) => item.id === id);
     if (!ticket) {
@@ -2020,6 +2098,7 @@
       ticket.rtiAt ? el("p", { class: "progress", text: rtiLine(ticket) }) : null,
       Logic.ticketList(ticket) === "completed" ? completedDateEditor(ticket) : null,
       el("p", { class: "ticket-id", text: "#" + ticket.id }),
+      photoFluidsBox(ticket),
       jobList,
       el("div", { class: "ticket-actions" }, [
         ...statusButtons(ticket),
