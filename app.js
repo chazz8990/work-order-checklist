@@ -1513,7 +1513,6 @@
     if (list === "open" && allJobsChecked(ticket)) {
       buttons.push(flagButton("Complete", "button-primary", ticket, () => ({ completedAt: now() })));
       buttons.push(flagButton("Waiting for pickup", "button-small", ticket, () => ({ pausedAt: now() })));
-      buttons.push(flagButton("RTI", "button-small", ticket, () => ({ rtiAt: now() })));
     }
     if (list === "waiting") {
       buttons.push(flagButton("Picked up", "button-primary", ticket, () => ({ completedAt: now() })));
@@ -1527,9 +1526,46 @@
       }
     }
     if (list === "completed") {
+      buttons.push(markRtiControl(ticket));
       buttons.push(flagButton("Reopen", "button-small", ticket, { completedAt: null }));
     }
     return buttons;
+  }
+
+  function markRtiControl(ticket) {
+    const wrap = el("div", { class: "completed-edit" });
+    const open = el("button", { type: "button", class: "button-small", text: "Mark RTI" });
+    open.addEventListener("click", () => {
+      const today = Logic.chicagoDate(new Date());
+      const input = el("input", {
+        type: "date",
+        value: today,
+        max: today,
+        "aria-label": "RTI date"
+      });
+      const save = el("button", { type: "button", class: "button-primary", text: "Save RTI date" });
+      const cancel = el("button", { type: "button", class: "button-small", text: "Cancel" });
+      wrap.replaceChildren(el("div", { class: "completed-edit-row" }, [input, save, cancel]));
+      cancel.addEventListener("click", () => render());
+      save.addEventListener("click", async () => {
+        if (state.saving) return;
+        const day = input.value;
+        if (!Logic.parseCivilDate(day)) {
+          setError("Enter the RTI date.");
+          return;
+        }
+        if (Logic.isFutureCivilDate(day)) {
+          setError("RTI date can't be in the future.");
+          return;
+        }
+        state.saving = true;
+        const ok = await persistFlags(ticket, { rtiAt: Logic.chicagoNoon(day) });
+        state.saving = false;
+        if (ok) render();
+      });
+    });
+    wrap.append(open);
+    return wrap;
   }
 
   function completedLine(ticket) {
