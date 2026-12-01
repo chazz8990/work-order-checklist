@@ -339,6 +339,17 @@
     return SITE_URL + "?invite=" + code;
   }
 
+  // Which signed-out screen an invite URL should show.
+  // A used, missing, or expired code opens sign-in. The status words carry no account details.
+  function inviteScreen(code, status, choice) {
+    if (!code) return "signin";
+    if (choice === "signin") return "signin";
+    if (choice === "signup") return "signup";
+    if (status === "unknown") return "checking";
+    if (status === "open" || status === "unavailable") return "signup";
+    return "signin";
+  }
+
   function titleCaseWords(value) {
     return cleanText(value).split(" ").filter(Boolean).map((word) => {
       if (word.toUpperCase() === "CVT") return "CVT";
@@ -653,6 +664,7 @@
     readInviteCode,
     createInviteCode,
     inviteLink,
+    inviteScreen,
     parseWorkOrderText,
     normalizeJobName,
     mergeWorkOrders,

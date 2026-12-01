@@ -18,7 +18,9 @@
     saving: false,
     editing: false,
     passwordSetup: false,
-    inviteCode: ""
+    inviteCode: "",
+    inviteStatus: "",
+    authChoice: ""
   };
 
   const inflight = new Map();
@@ -65,6 +67,16 @@
       hash.indexOf("error_description=") !== -1 ||
       hash.indexOf("token_hash=") !== -1
     );
+  }
+
+  function clearInviteFromUrl() {
+    const url = new URL(location.href);
+    if (!url.searchParams.has("invite")) return;
+    url.searchParams.delete("invite");
+    const next = url.pathname + url.search + url.hash;
+    if (next !== location.pathname + location.search + location.hash) {
+      history.replaceState(null, "", next);
+    }
   }
 
   function clearAuthFromUrl() {
@@ -307,6 +319,11 @@
         const { error } = await client.from("invites").insert({ code, created_by: userId });
         if (error) throw asError(error);
       },
+      async inviteStatus(code) {
+        const { data, error } = await client.rpc("invite_status", { invite_code: code });
+        if (error) throw asError(error);
+        return typeof data === "string" ? data : "";
+      },
       async revokeInvite(code) {
         const { error } = await client.from("invites").delete().eq("code", code);
         if (error) throw asError(error);
@@ -367,10 +384,12 @@
     };
   }
 
-  function shell(content, options) {
+  function topbar() {
     const signedIn = Boolean(state.session);
     const route = currentRoute();
-    const actions = [];
+    const actions = [
+      el("a", { class: "top-link top-home", href: "#", text: "Home" })
+    ];
     if (signedIn && !state.passwordSetup && route.name !== "new") {
       actions.push(el("a", { href: "#new", class: "top-link", text: "Add ticket" }));
     }
@@ -385,14 +404,18 @@
         onclick: onSignOut
       }));
     }
+    return el("header", { class: "topbar" }, [
+      el("a", { class: "brand", href: "#", text: "Work orders" }),
+      el("div", { class: "top-actions" }, actions)
+    ]);
+  }
+
+  function shell(content, options) {
     const parts = Array.isArray(content) ? content : [content];
     const narrow = options && options.narrow;
     const mainClass = narrow ? "wrap wrap-narrow" : options && options.wide ? "wrap wrap-dual" : "wrap";
     return el("div", { class: "page" }, [
-      el("header", { class: "topbar" }, [
-        el("a", { class: "brand", href: "#", text: "Work orders" }),
-        el("div", { class: "top-actions" }, actions)
-      ]),
+      topbar(),
       el("main", { class: mainClass }, [
         el("p", { class: "banner", role: "alert", "data-error": "true", text: state.error || "" }),
         el("p", { class: "status", role: "status", "data-status": "true", text: state.status || "" }),
@@ -405,9 +428,7 @@
   function renderStaticMessage(title, message) {
     document.title = title + " · Work orders";
     mount(el("div", { class: "page" }, [
-      el("header", { class: "topbar" }, [
-        el("span", { class: "brand", text: "Work orders" })
-      ]),
+      topbar(),
       el("main", { class: "wrap wrap-narrow" }, [
         el("section", { class: "card" }, [
           el("h1", { text: title }),
@@ -431,6 +452,7 @@
     document.title = "Sign in · Work orders";
     const email = el("input", {
       id: "sign-in-email",
+      name: "email",
       type: "email",
       autocomplete: "username",
       autocapitalize: "none",
@@ -440,14 +462,20 @@
     });
     const password = el("input", {
       id: "sign-in-password",
+      name: "password",
       type: "password",
       autocomplete: "current-password",
       required: true,
       maxlength: "200"
     });
     const submit = el("button", { class: "button-primary", type: "submit", text: "Sign in" });
-    const forgot = el("button", { type: "button", class: "text-button", text: "Forgot password?" });
-    const form = el("form", { id: "sign-in-form", class: "card" }, [
+    const forgot = el("button", { type: "button", class: "text-button forgot-password", text: "Forgot password?" });
+    const form = el("form", {
+      id: "sign-in-form",
+      class: "card auth-form",
+      method: "post",
+      action: location.pathname
+    }, [
       el("h1", { text: "Sign in" }),
       el("p", { class: "lede", text: "Use the account set up for this checklist." }),
       el("label", { class: "field" }, [el("span", { text: "Email" }), email]),
@@ -491,12 +519,25 @@
         setError(error.message || "Could not send the reset link.");
       }
     });
+    if (state.inviteCode && state.authChoice !== "signin") {
+      const toSignUp = el("button", {
+        type: "button",
+        class: "text-button auth-switch",
+        text: "Need an account? Sign up"
+      });
+      toSignUp.addEventListener("click", () => {
+        state.authChoice = "signup";
+        render();
+      });
+      form.append(toSignUp);
+    }
     return shell(form, { narrow: true });
   }
 
   function passwordPair(prefix) {
     const password = el("input", {
       id: prefix + "-password",
+      name: "new-password",
       type: "password",
       autocomplete: "new-password",
       required: true,
@@ -505,6 +546,7 @@
     });
     const confirm = el("input", {
       id: prefix + "-confirm",
+      name: "confirm-password",
       type: "password",
       autocomplete: "new-password",
       required: true,
@@ -524,7 +566,12 @@
     document.title = "Set your password · Work orders";
     const fields = passwordPair("set");
     const submit = el("button", { class: "button-primary", type: "submit", text: "Save password" });
-    const form = el("form", { id: "set-password-form", class: "card" }, [
+    const form = el("form", {
+      id: "set-password-form",
+      class: "card auth-form",
+      method: "post",
+      action: location.pathname
+    }, [
       el("h1", { text: "Set your password" }),
       el("p", { class: "lede", text: "Choose a password for this checklist." }),
       el("label", { class: "field" }, [el("span", { text: "Password" }), fields.password]),
@@ -566,6 +613,7 @@
     document.title = "Sign up · Work orders";
     const email = el("input", {
       id: "sign-up-email",
+      name: "email",
       type: "email",
       autocomplete: "username",
       autocapitalize: "none",
@@ -575,13 +623,29 @@
     });
     const fields = passwordPair("sign-up");
     const submit = el("button", { class: "button-primary", type: "submit", text: "Create account" });
-    const form = el("form", { id: "sign-up-form", class: "card" }, [
+    const form = el("form", {
+      id: "sign-up-form",
+      class: "card auth-form",
+      method: "post",
+      action: location.pathname
+    }, [
       el("h1", { text: "Sign up" }),
       el("p", { class: "lede", text: "This invite creates one account." }),
       el("label", { class: "field" }, [el("span", { text: "Email" }), email]),
       el("label", { class: "field" }, [el("span", { text: "Password" }), fields.password]),
       el("label", { class: "field" }, [el("span", { text: "Confirm password" }), fields.confirm]),
-      submit
+      submit,
+      el("button", {
+        type: "button",
+        class: "text-button auth-switch",
+        text: "Already have an account? Log in",
+        onclick: () => {
+          clearInviteFromUrl();
+          state.inviteCode = "";
+          state.authChoice = "signin";
+          render();
+        }
+      })
     ]);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -600,10 +664,12 @@
         const result = await state.api.signUp(email.value, password, state.inviteCode);
         state.saving = false;
         submit.disabled = false;
+        clearInviteFromUrl();
+        state.inviteCode = "";
+        state.authChoice = "signin";
         if (!result || !result.session) {
           state.notice = "Check your email to confirm the account. Then sign in.";
-          const notice = document.querySelector("[data-notice]");
-          if (notice) notice.textContent = state.notice;
+          render();
         }
       } catch (error) {
         state.saving = false;
@@ -1688,7 +1754,15 @@
 
   function viewFor(route) {
     if (state.passwordSetup && state.session) return drawSetPassword();
-    if (!state.session) return state.inviteCode ? drawSignUp() : drawSignIn();
+    if (!state.session) {
+      const screen = Logic.inviteScreen(state.inviteCode, state.inviteStatus, state.authChoice);
+      if (screen === "checking") {
+        document.title = "Work orders";
+        return shell(el("p", { class: "loading", text: "Checking the invite…" }));
+      }
+      if (screen === "signup") return drawSignUp();
+      return drawSignIn();
+    }
     if (state.loading && state.tickets.length === 0 && route.name !== "new" && route.name !== "invites") return drawLoading();
     if (route.name === "new") return drawForm();
     if (route.name === "invites") return drawInvites();
@@ -1810,6 +1884,37 @@
     refresh();
   }
 
+  async function resolveInvite() {
+    if (state.session || !state.inviteCode) return;
+    if (!state.api || typeof state.api.inviteStatus !== "function") {
+      state.inviteStatus = "unavailable";
+      if (!state.session) render();
+      return;
+    }
+    try {
+      const status = await state.api.inviteStatus(state.inviteCode);
+      if (state.session) {
+        clearInviteFromUrl();
+        state.inviteCode = "";
+        return;
+      }
+      const known = ["open", "used", "missing", "expired", "invalid"];
+      state.inviteStatus = known.indexOf(status) === -1 ? "unavailable" : status;
+    } catch (error) {
+      if (state.session) return;
+      state.inviteStatus = "unavailable";
+    }
+    if (state.inviteStatus !== "open" && state.inviteStatus !== "unavailable" && state.inviteStatus !== "unknown") {
+      clearInviteFromUrl();
+      if (!state.notice) {
+        state.notice = state.inviteStatus === "used"
+          ? "This invite was already used. Sign in with your account."
+          : "This invite is missing or expired. Sign in if you already have an account.";
+      }
+    }
+    if (!state.session) render();
+  }
+
   async function onSignOut() {
     state.passwordSetup = false;
     try {
@@ -1829,6 +1934,7 @@
     state.api = api;
     const authCallback = Logic.readAuthCallback(location.href);
     state.inviteCode = Logic.readInviteCode(location.href);
+    state.inviteStatus = state.inviteCode ? "unknown" : "";
     if (Logic.needsPasswordSetup(authCallback, "")) state.passwordSetup = true;
     window.addEventListener("hashchange", onHashChange);
     document.addEventListener("visibilitychange", onVisible);
@@ -1853,12 +1959,20 @@
       const previous = state.session && state.session.user ? state.session.user.id : null;
       const next = nextSession && nextSession.user ? nextSession.user.id : null;
       state.session = nextSession || null;
-      if (next) clearAuthFromUrl();
+      if (next) {
+        clearAuthFromUrl();
+        clearInviteFromUrl();
+        state.inviteCode = "";
+      }
       if (!next) {
         state.tickets = [];
         state.loading = false;
         state.editing = false;
         render({ resetScroll: true });
+        if (state.inviteCode && state.inviteStatus === "unknown" && !state.inviteCheckStarted) {
+          state.inviteCheckStarted = true;
+          resolveInvite();
+        }
         return;
       }
       if (state.passwordSetup) {
@@ -1903,11 +2017,14 @@
         );
         return;
       }
+      // localStorage keeps the refresh token after the tab closes. A failed
+      // storage probe would keep the session in memory only.
       const client = mod.createClient(url, key, {
         auth: {
           persistSession: true,
           autoRefreshToken: true,
-          detectSessionInUrl: Boolean(authCallback),
+          detectSessionInUrl: true,
+          storage: window.localStorage,
           storageKey: "work-order-checklist-auth"
         }
       });

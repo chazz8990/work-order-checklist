@@ -125,9 +125,15 @@ On **Add ticket**, use **Add photos**. The picker offers the photo library, the 
 
 **Forgot password?** on the sign-in screen sends a reset link back to `https://chazz8990.github.io/work-order-checklist/`. An invite or recovery link opens **Set your password** (8 characters, entered twice) and then the history list. A ticket link such as `#2026-12-01-2025-subaru-crosstrek-wilderness` is not treated as a sign-in link.
 
+The sign-in form is a normal email and password form, so iPhone can offer to save it and fill it later with Touch ID or Face ID. The session is stored in this site's local storage under a fixed key and the refresh token keeps it signed in after the tab is closed. Closing the tab, the `?v=` cache query, an invite link, and a ticket hash do not sign the account out. **Home** in the green bar, and the **Work orders** title, both return to the ticket list. Safari's Share menu can add the site to the Home Screen.
+
+Supabase's JavaScript client can register a passkey, but that has to be turned on for the project first. This page does not add a separate passkey button.
+
 ## Invite someone
 
-A signed-in person can open **Invite someone**, create a link, and send it. The link looks like `https://chazz8990.github.io/work-order-checklist/?invite=CODE`. Opening it shows **Sign up**. One code creates one account. Confirm-email stays on, and the confirmation link returns to the site.
+A signed-in person can open **Invite someone**, create a link, and send it. The link looks like `https://chazz8990.github.io/work-order-checklist/?invite=CODE`. A fresh code opens **Sign up**, with **Already have an account? Log in** underneath. That link removes `?invite=` from the address. A code that was already used opens **Sign in** instead, and says only that the invite was used. It does not show who used it. After a successful sign-up, or when someone is already signed in, the page removes `?invite=` so Add to Home Screen does not keep the invite link. The home-screen manifest starts at `./` with no query. Confirm-email stays on, and the confirmation link returns to the site.
+
+Run `supabase/migrations/20261201210000_invite_status.sql` in the SQL editor so a used code can be recognized. Until that function exists, a fresh invite still opens sign-up and the Log in link is there. The function returns only `open`, `used`, `missing`, `expired`, or `invalid`.
 
 Run this on the live project after the owner account already exists. In the SQL editor, paste and run the whole file:
 
@@ -174,7 +180,7 @@ Sign out on a shared computer when the list is done. After the invites migration
 node logic.test.js
 ```
 
-GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201g`. After each change to those files, bump that value in `index.html` (for example `?v=20261201h`) so a phone loads the new copy.
+GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201h`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
 
 Week totals use `tickets.completed_at`. Before using that, run `supabase/migrations/20261201200000_ticket_completed_at.sql` in the SQL editor. It adds `completed_at` if the column is missing. Existing tickets stay open until they are marked complete.
 

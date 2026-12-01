@@ -53,6 +53,10 @@ button { cursor: pointer; }
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.1rem 0.15rem;
   color: #fff;
   font-size: 1.25rem;
   font-weight: 800;
@@ -68,13 +72,23 @@ button { cursor: pointer; }
 
 .top-link,
 .top-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
   color: #fff;
   background: transparent;
   border: 2px solid #fff;
   border-radius: 8px;
-  padding: 0.45rem 0.75rem;
+  padding: 0.45rem 0.85rem;
   font-weight: 700;
   text-decoration: none;
+}
+
+.top-home {
+  background: #fff;
+  color: var(--green);
+  border-color: #fff;
 }
 
 .top-button { font-weight: 700; }
@@ -478,6 +492,23 @@ html[data-screen="rows"] .pane .ticket-summary {
   font-weight: 800;
   text-decoration: underline;
   cursor: pointer;
+}
+
+.auth-form .button-primary {
+  display: block;
+  width: 100%;
+  text-align: center;
+}
+
+.auth-form .forgot-password,
+.auth-form .auth-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 16px;
+  padding: 0.45rem 0.75rem;
 }
 
 .invite-link { margin: 0; font-weight: 700; overflow-wrap: anywhere; }

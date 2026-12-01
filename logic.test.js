@@ -145,7 +145,17 @@ if (/SUPABASE_ANON_KEY:\s*"[^"]*service_role/.test(config)) {
 }
 
 const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
-assert.match(app, /detectSessionInUrl:\s*Boolean\(authCallback\)/);
+assert.match(app, /persistSession:\s*true/);
+assert.match(app, /autoRefreshToken:\s*true/);
+assert.match(app, /detectSessionInUrl:\s*true/);
+assert.match(app, /storage:\s*window\.localStorage/);
+assert.match(app, /storageKey:\s*"work-order-checklist-auth"/);
+assert.doesNotMatch(app, /localStorage\.(clear|removeItem)/);
+assert.match(app, /method:\s*"post"/);
+assert.match(app, /autocomplete:\s*"username"/);
+assert.match(app, /autocomplete:\s*"current-password"/);
+assert.match(app, /autocomplete:\s*"new-password"/);
+assert.match(app, /class: "top-link top-home"/);
 assert.match(app, /@supabase\/supabase-js@2\.120\.0/);
 assert.match(app, /tesseract\.js@7\.0\.0/);
 assert.match(app, /mod\.default/);
@@ -159,10 +169,25 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261201g/);
-assert.match(index, /logic\.js\?v=20261201g/);
-assert.match(index, /app\.js\?v=20261201g/);
-assert.match(index, /styles\.css\?v=20261201g/);
+assert.match(index, /config\.js\?v=20261201h/);
+assert.match(index, /logic\.js\?v=20261201h/);
+assert.match(index, /app\.js\?v=20261201h/);
+assert.match(index, /styles\.css\?v=20261201h/);
+assert.match(index, /apple-mobile-web-app-capable/);
+assert.match(index, /manifest\.webmanifest/);
+assert.match(app, /Already have an account\? Log in/);
+assert.match(app, /clearInviteFromUrl/);
+const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.webmanifest"), "utf8"));
+assert.strictEqual(manifest.start_url, "./");
+assert.strictEqual(manifest.scope, "./");
+assert.ok(!/[?]/.test(manifest.start_url));
+const inviteStatusSql = fs.readFileSync(path.join(root, "supabase/migrations/20261201210000_invite_status.sql"), "utf8");
+assert.match(inviteStatusSql, /create or replace function public\.invite_status/);
+assert.match(inviteStatusSql, /return 'used'/);
+assert.match(inviteStatusSql, /return 'open'/);
+assert.doesNotMatch(inviteStatusSql, /return invite_row/);
+assert.match(inviteStatusSql, /grant execute on function public\.invite_status\(text\) to anon, authenticated/);
+assert.match(fs.readFileSync(path.join(root, "manifest.webmanifest"), "utf8"), /"display": "standalone"/);
 assert.match(app, /photoInput\.click\(\)/);
 assert.doesNotMatch(fs.readFileSync(path.join(root, "styles.css"), "utf8"), /clip:\s*rect/);
 
@@ -203,6 +228,15 @@ assert.strictEqual(logic.readInviteCode(ticketHash), "");
 const madeCode = logic.createInviteCode();
 assert.match(madeCode, /^[a-f0-9]{64}$/);
 assert.strictEqual(logic.inviteLink(madeCode), "https://chazz8990.github.io/work-order-checklist/?invite=" + madeCode);
+assert.strictEqual(logic.inviteScreen("", "used", ""), "signin");
+assert.strictEqual(logic.inviteScreen("a".repeat(64), "unknown", ""), "checking");
+assert.strictEqual(logic.inviteScreen("a".repeat(64), "open", ""), "signup");
+assert.strictEqual(logic.inviteScreen("a".repeat(64), "unavailable", ""), "signup");
+assert.strictEqual(logic.inviteScreen("a".repeat(64), "used", ""), "signin");
+assert.strictEqual(logic.inviteScreen("a".repeat(64), "expired", ""), "signin");
+assert.strictEqual(logic.inviteScreen("a".repeat(64), "missing", ""), "signin");
+assert.strictEqual(logic.inviteScreen("a".repeat(64), "open", "signin"), "signin");
+assert.strictEqual(logic.inviteScreen("a".repeat(64), "used", "signup"), "signup");
 
 const sampleOcr = [
   "VEHICLE DETAILS",
