@@ -572,6 +572,45 @@ html[data-screen="rows"] .pane .ticket-summary {
   font-weight: 800;
 }
 
+.check-field {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 44px;
+  margin: 0 0 0.9rem;
+  font-weight: 800;
+}
+
+.check-field input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
+
+.completed-on[hidden] { display: none; }
+
+.completed-edit { margin: 0 0 0.8rem; }
+
+.completed-edit-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.completed-edit-row input,
+.completed-edit .button-small,
+.completed-edit .button-primary {
+  min-height: 44px;
+}
+
+.completed-edit-row input {
+  padding: 0.45rem 0.6rem;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+
 .field input,
 .job-name-input,
 .job-hours-input {

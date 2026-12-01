@@ -169,10 +169,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261201h/);
-assert.match(index, /logic\.js\?v=20261201h/);
-assert.match(index, /app\.js\?v=20261201h/);
-assert.match(index, /styles\.css\?v=20261201h/);
+assert.match(index, /config\.js\?v=20261201i/);
+assert.match(index, /logic\.js\?v=20261201i/);
+assert.match(index, /app\.js\?v=20261201i/);
+assert.match(index, /styles\.css\?v=20261201i/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
 assert.match(app, /Already have an account\? Log in/);
@@ -326,6 +326,41 @@ assert.match(migration, /Sign up requires an invite/);
 
 const saturdayNight = "2026-12-06T05:00:00.000Z";
 const sundayMorning = "2026-12-06T06:30:00.000Z";
+const saturdayNoon = logic.chicagoNoon("2026-12-05");
+const sundayNoon = logic.chicagoNoon("2026-12-06");
+assert.strictEqual(saturdayNoon, "2026-12-05T18:00:00.000Z");
+assert.strictEqual(sundayNoon, "2026-12-06T18:00:00.000Z");
+assert.strictEqual(logic.payWeekForInstant(saturdayNoon).date, "2026-12-05");
+assert.strictEqual(logic.payWeekForInstant(saturdayNoon).label, "Week of Nov 30 \u2013 Dec 5, 2026");
+assert.strictEqual(logic.payWeekForInstant(sundayNoon).date, "2026-12-06");
+assert.strictEqual(logic.payWeekForInstant(sundayNoon).label, "Week of Dec 7 \u2013 12, 2026");
+assert.notStrictEqual(logic.payWeekForInstant(saturdayNoon).sunday, logic.payWeekForInstant(sundayNoon).sunday);
+assert.strictEqual(logic.chicagoNoon("2026-07-11"), "2026-07-11T17:00:00.000Z");
+assert.strictEqual(logic.chicagoNoon("2026-07-12"), "2026-07-12T17:00:00.000Z");
+assert.strictEqual(logic.payWeekForInstant(logic.chicagoNoon("2026-07-11")).date, "2026-07-11");
+assert.strictEqual(logic.payWeekForInstant(logic.chicagoNoon("2026-07-12")).date, "2026-07-12");
+assert.strictEqual(logic.isFutureCivilDate("2026-12-06", new Date("2026-12-05T18:00:00.000Z")), true);
+assert.strictEqual(logic.isFutureCivilDate("2026-12-05", new Date("2026-12-05T18:00:00.000Z")), false);
+const backdatedSaturday = {
+  id: "old-sat",
+  date: "2026-11-20",
+  vehicle: "2018 Honda Civic",
+  completedAt: saturdayNoon,
+  jobs: [{ name: "Brakes", tenths: 21, checked: true, checkedAt: saturdayNoon }]
+};
+const backdatedSunday = {
+  id: "old-sun",
+  date: "2026-11-20",
+  vehicle: "2019 Toyota Camry",
+  completedAt: sundayNoon,
+  jobs: [{ name: "Oil change", tenths: 3, checked: true, checkedAt: sundayNoon }]
+};
+const backWeeks = logic.groupCompletedByPayWeek([backdatedSaturday, backdatedSunday]);
+assert.strictEqual(backWeeks[0].label, "Week of Dec 7 \u2013 12, 2026");
+assert.strictEqual(backWeeks[0].totalTenths, 3);
+assert.strictEqual(backWeeks[1].label, "Week of Nov 30 \u2013 Dec 5, 2026");
+assert.strictEqual(backWeeks[1].totalTenths, 21);
+
 assert.strictEqual(logic.payWeekForInstant(saturdayNight).date, "2026-12-05");
 assert.strictEqual(logic.payWeekForInstant(saturdayNight).label, "Week of Nov 30 \u2013 Dec 5, 2026");
 assert.strictEqual(logic.payWeekForInstant(sundayMorning).date, "2026-12-06");
