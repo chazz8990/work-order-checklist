@@ -417,7 +417,7 @@ html[data-screen="rows"] .pane .ticket-summary {
 
 .job {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 0.4rem 0.65rem;
   align-items: center;
   min-height: 40px;
@@ -433,6 +433,42 @@ html[data-screen="rows"] .pane .ticket-summary {
 .job > * { min-width: 0; }
 
 .job:active { transform: scale(0.995); }
+
+.job.is-dragging,
+.edit-job.is-dragging {
+  position: relative;
+  z-index: 3;
+  opacity: 0.92;
+  box-shadow: 0 8px 18px rgba(16, 32, 51, 0.2);
+}
+
+.job.is-dragging:active { transform: none; }
+
+.job > .drag-handle,
+.edit-job > .drag-handle {
+  min-width: 44px;
+  width: 44px;
+}
+
+.drag-handle {
+  grid-column: 3;
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  touch-action: none;
+  cursor: grab;
+}
+
+.drag-handle svg { display: block; fill: currentColor; }
+
+.drag-handle:active { cursor: grabbing; }
 
 .job.is-checked {
   background: var(--done);
@@ -729,12 +765,13 @@ html[data-screen="rows"] .pane .ticket-summary {
 
 .edit-job {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 0.5rem;
   margin: 0.7rem 0;
+  align-items: center;
 }
 
-.job-name-input { grid-column: 1 / -1; }
+.job-name-input { grid-column: 1 / 3; }
 
 .form-total {
   margin: 0 0 0.9rem;

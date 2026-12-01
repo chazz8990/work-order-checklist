@@ -274,11 +274,19 @@
           .eq("ticket_id", ticketId);
         if (error) throw asError(error);
       },
+      async reorderJobs(jobs, orderedIds) {
+        const writes = Logic.positionWrites(jobs, orderedIds);
+        for (const write of writes) {
+          const { error } = await client.from("ticket_jobs").update({ position: write.position }).eq("id", write.id);
+          if (error) throw asError(error);
+        }
+      },
       async updateJob(jobId, fields) {
         const patch = {};
         if (fields.name != null) patch.name = fields.name;
         if (fields.hours != null) patch.hours = fields.hours;
         if (fields.fluids != null) patch.fluids = fields.fluids.length ? fields.fluids : null;
+        if (fields.position != null) patch.position = fields.position;
         const { data, error } = await client
           .from("ticket_jobs")
           .update(patch)
@@ -1643,6 +1651,139 @@
     return wrap;
   }
 
+  function dragHandle() {
+    const button = el("button", {
+      type: "button",
+      class: "drag-handle",
+      "aria-label": "Drag to reorder"
+    });
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 14 20");
+    svg.setAttribute("width", "18");
+    svg.setAttribute("height", "28");
+    svg.setAttribute("aria-hidden", "true");
+    [[3, 3], [10, 3], [3, 10], [10, 10], [3, 17], [10, 17]].forEach((point) => {
+      const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      dot.setAttribute("cx", point[0]);
+      dot.setAttribute("cy", point[1]);
+      dot.setAttribute("r", "1.7");
+      svg.append(dot);
+    });
+    button.append(svg);
+    button.addEventListener("click", stopToggle);
+    return button;
+  }
+
+  function enableJobDrag(list, selector, onDrop) {
+    list.addEventListener("pointerdown", (event) => {
+      const handle = event.target.closest ? event.target.closest(".drag-handle") : null;
+      if (!handle || !list.contains(handle)) return;
+      if (event.button != null && event.button !== 0) return;
+      const row = handle.closest(selector);
+      if (!row || state.saving) return;
+      event.preventDefault();
+      const pointerId = event.pointerId;
+      try { handle.setPointerCapture(pointerId); } catch (error) { /* older browsers */ }
+      const startY = event.clientY;
+      let pointerY = startY;
+      let dragging = false;
+      let origin = [...list.querySelectorAll(selector)].indexOf(row);
+      let raf = 0;
+      const started = Date.now();
+
+      function itemRows() {
+        return [...list.querySelectorAll(selector)];
+      }
+
+      function place(y) {
+        const items = itemRows().filter((item) => item !== row);
+        let placed = false;
+        for (const other of items) {
+          const box = other.getBoundingClientRect();
+          if (y < box.top + box.height / 2) {
+            if (other.previousElementSibling !== row) list.insertBefore(row, other);
+            placed = true;
+            break;
+          }
+        }
+        if (!placed && list.lastElementChild !== row) list.append(row);
+      }
+
+      function begin() {
+        if (dragging) return;
+        dragging = true;
+        row.classList.add("is-dragging");
+        raf = requestAnimationFrame(scrollTick);
+      }
+
+      function scrollTick() {
+        if (!dragging) return;
+        const edge = 72;
+        let delta = 0;
+        if (pointerY < edge) delta = -Math.max(6, Math.round((edge - pointerY) / 5));
+        else if (pointerY > window.innerHeight - edge) delta = Math.max(6, Math.round((pointerY - (window.innerHeight - edge)) / 5));
+        if (delta) {
+          const pane = list.closest(".pane");
+          if (pane && pane.scrollHeight > pane.clientHeight + 4) pane.scrollTop += delta;
+          else window.scrollBy(0, delta);
+          place(pointerY);
+        }
+        raf = requestAnimationFrame(scrollTick);
+      }
+
+      const hold = setTimeout(begin, 160);
+
+      function onMove(ev) {
+        if (ev.pointerId !== pointerId) return;
+        pointerY = ev.clientY;
+        if (!dragging && (Math.abs(pointerY - startY) >= 8 || Date.now() - started >= 160)) begin();
+        if (dragging) place(pointerY);
+      }
+
+      function finish(ev) {
+        if (ev && ev.pointerId !== pointerId) return;
+        clearTimeout(hold);
+        cancelAnimationFrame(raf);
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", finish);
+        window.removeEventListener("pointercancel", finish);
+        row.classList.remove("is-dragging");
+        const next = itemRows().indexOf(row);
+        if (dragging && next !== origin && typeof onDrop === "function") onDrop();
+      }
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", finish);
+      window.addEventListener("pointercancel", finish);
+    });
+  }
+
+  async function saveJobOrder(ticket, list) {
+    const orderedIds = [...list.querySelectorAll(".job")].map((row) => row.getAttribute("data-job-id"));
+    const previous = ticket.jobs.map((job) => ({ id: job.id, position: job.position }));
+    if (orderedIds.join("|") === previous.map((job) => job.id).join("|")) return;
+    const snapshot = ticket.jobs.slice();
+    const byId = new Map(ticket.jobs.map((job) => [job.id, job]));
+    ticket.jobs = orderedIds.map((id) => byId.get(id)).filter(Boolean);
+    state.saving = true;
+    setStatus("Saving…");
+    try {
+      await state.api.reorderJobs(previous, orderedIds);
+      ticket.jobs.forEach((job, index) => {
+        job.position = index;
+      });
+      state.saving = false;
+      setStatus("Saved");
+      setError("");
+    } catch (error) {
+      ticket.jobs = snapshot;
+      state.saving = false;
+      setStatus("");
+      setError(error.message || "Could not save the order.");
+      render();
+    }
+  }
+
   function ticketBlocks(id) {
     const ticket = state.tickets.find((item) => item.id === id);
     if (!ticket) {
@@ -1665,6 +1806,7 @@
           el("span", { class: "job-name", text: job.name })
         ]),
         hoursButton(ticket, job),
+        dragHandle(),
         fluidsDisclosure(ticket, job),
         el("div", { class: "job-tools" }, [
           alignmentButton(ticket, job),
@@ -1694,6 +1836,8 @@
       });
       return row;
     });
+    const jobList = el("div", { class: "job-list" }, rows);
+    enableJobDrag(jobList, ".job", () => saveJobOrder(ticket, jobList));
     const newName = el("input", {
       class: "job-name-input",
       type: "text",
@@ -1754,7 +1898,7 @@
       ticket.rtiAt ? el("p", { class: "progress", text: rtiLine(ticket) }) : null,
       Logic.ticketList(ticket) === "completed" ? completedDateEditor(ticket) : null,
       el("p", { class: "ticket-id", text: "#" + ticket.id }),
-      ...rows,
+      jobList,
       el("div", { class: "ticket-actions" }, [
         ...statusButtons(ticket),
         el("button", {
@@ -2008,6 +2152,7 @@
           "aria-label": "Hours"
         }),
         el("button", { type: "button", class: "button-small remove-job", text: "Remove" }),
+        dragHandle(),
         el("div", { class: "job-fluids" }, [fluidEditor(fluids || [])])
       ]);
       bindRow(row);
@@ -2018,6 +2163,7 @@
     addRow();
     addRow();
     addRow();
+    enableJobDrag(list, ".edit-job");
 
     const photoInput = el("input", {
       id: "work-order-photos",
