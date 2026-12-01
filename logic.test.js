@@ -157,10 +157,12 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js/);
-assert.match(index, /logic\.js/);
-assert.match(index, /app\.js/);
-assert.match(index, /styles\.css/);
+assert.match(index, /config\.js\?v=20261201b/);
+assert.match(index, /logic\.js\?v=20261201b/);
+assert.match(index, /app\.js\?v=20261201b/);
+assert.match(index, /styles\.css\?v=20261201b/);
+assert.match(app, /photoInput\.click\(\)/);
+assert.doesNotMatch(fs.readFileSync(path.join(root, "styles.css"), "utf8"), /clip:\s*rect/);
 
 const emailPattern = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 for (const file of ["logic.js", "app.js", "config.js", "index.html", "README.md", "styles.css", "supabase/schema.sql", "supabase/seed.sql", "seed/tickets.json"]) {
