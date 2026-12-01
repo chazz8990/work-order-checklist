@@ -615,6 +615,11 @@
       blocks.push(el("a", { class: "button-primary", href: "#new", text: "Add ticket" }));
       return blocks;
     }
+    const newest = weeks[0];
+    blocks.push(el("div", { class: "week-spotlight" }, [
+      el("p", { class: "spotlight-label", text: newest.label }),
+      el("p", { class: "spotlight-hours", text: Logic.formatHours(newest.totalTenths) + " hrs" })
+    ]));
     for (const week of weeks) {
       const section = el("section", { class: "week" }, [
         el("header", { class: "week-head" }, [
@@ -652,18 +657,27 @@
     return shell(historyBlocks());
   }
 
+  function paintText(selector, text) {
+    document.querySelectorAll(selector).forEach((node) => {
+      node.textContent = text;
+    });
+  }
+
   function paintTotals(ticket) {
     const total = Logic.ticketTenths(ticket);
     const done = Logic.doneTenths(ticket);
     const left = total - done;
-    const doneNode = document.querySelector("[data-done]");
-    const leftNode = document.querySelector("[data-left]");
-    const totalNode = document.querySelector("[data-total]");
-    const progress = document.querySelector("[data-progress]");
-    if (doneNode) doneNode.textContent = Logic.formatHours(done) + " hrs";
-    if (leftNode) leftNode.textContent = Logic.formatHours(left) + " hrs";
-    if (totalNode) totalNode.textContent = Logic.formatHours(total) + " hrs";
-    if (progress) progress.textContent = Logic.progressLabel(ticket);
+    const percent = total > 0 ? (done / total) * 100 : 0;
+    paintText("[data-total]", Logic.formatHours(total));
+    paintText("[data-done]", Logic.formatHours(done));
+    paintText("[data-left]", Logic.formatHours(left));
+    paintText("[data-progress]", Logic.progressLabel(ticket));
+    document.querySelectorAll("[data-fill]").forEach((node) => {
+      node.style.width = percent + "%";
+    });
+    document.querySelectorAll(".ticket-summary").forEach((node) => {
+      node.setAttribute("aria-label", "Total " + Logic.formatHours(total) + " hours. Done " + Logic.formatHours(done) + ". Left " + Logic.formatHours(left) + ".");
+    });
   }
 
   function paintTicket(ticket) {
@@ -1023,14 +1037,35 @@
       event.preventDefault();
       addJobToTicket(ticket, newName, newHours);
     });
+    const percent = total > 0 ? (done / total) * 100 : 0;
+    const fill = el("div", { class: "summary-fill", "data-fill": "true" });
+    fill.style.width = percent + "%";
+    const summary = el("div", {
+      class: "ticket-summary",
+      role: "status",
+      "aria-label": "Total " + Logic.formatHours(total) + " hours. Done " + Logic.formatHours(done) + ". Left " + Logic.formatHours(total - done) + "."
+    }, [
+      el("div", { class: "summary-figures" }, [
+        el("div", {}, [
+          el("span", { class: "summary-num", "data-total": "true", text: Logic.formatHours(total) }),
+          el("span", { class: "summary-label", text: "Total hrs" })
+        ]),
+        el("div", {}, [
+          el("span", { class: "summary-num", "data-done": "true", text: Logic.formatHours(done) }),
+          el("span", { class: "summary-label", text: "Done" })
+        ]),
+        el("div", {}, [
+          el("span", { class: "summary-num", "data-left": "true", text: Logic.formatHours(total - done) }),
+          el("span", { class: "summary-label", text: "Left" })
+        ])
+      ]),
+      el("div", { class: "summary-track" }, [fill])
+    ]);
     return [
       el("p", { class: "back" }, [el("a", { href: "#", text: "All tickets" })]),
       el("h1", { class: "vehicle-title", text: ticket.vehicle }),
       el("p", { class: "ticket-date", text: Logic.formatLongDate(ticket.date) }),
-      el("p", { class: "ticket-total" }, [
-        "Total ",
-        el("strong", { "data-total": "true", text: Logic.formatHours(total) + " hrs" })
-      ]),
+      summary,
       el("p", { class: "progress", "data-progress": "true", text: Logic.progressLabel(ticket) }),
       el("p", { class: "ticket-id", text: "#" + ticket.id }),
       ...rows,
@@ -1048,11 +1083,7 @@
           onclick: () => copyLink(ticket.id)
         })
       ]),
-      addJobForm,
-      el("div", { class: "totals" }, [
-        el("span", {}, ["Done ", el("strong", { "data-done": "true", text: Logic.formatHours(done) + " hrs" })]),
-        el("span", {}, ["Left ", el("strong", { "data-left": "true", text: Logic.formatHours(total - done) + " hrs" })])
-      ])
+      addJobForm
     ];
   }
 
@@ -1539,7 +1570,14 @@
     const y = resetScroll ? 0 : window.scrollY;
     const dual = mode !== "single" && state.session && !state.passwordSetup && (route.name === "history" || route.name === "ticket");
     mount(dual ? dualPage(mode) : viewFor(route));
+    syncTopbarHeight();
     window.scrollTo(0, y);
+  }
+
+  function syncTopbarHeight() {
+    const bar = document.querySelector(".topbar");
+    if (!bar) return;
+    document.documentElement.style.setProperty("--topbar-height", bar.offsetHeight + "px");
   }
 
   async function refresh() {
@@ -1617,6 +1655,7 @@
     document.addEventListener("visibilitychange", onVisible);
     let lastScreen = screenMode();
     window.addEventListener("resize", () => {
+      syncTopbarHeight();
       const next = screenMode();
       if (next === lastScreen) return;
       lastScreen = next;
