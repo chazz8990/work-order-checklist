@@ -633,7 +633,7 @@
     if (signedIn && !state.passwordSetup) {
       actions.push(el("button", {
         type: "button",
-        class: "top-link top-add",
+        class: "top-link",
         text: "Add ticket",
         onclick: () => startCamera(null)
       }));
@@ -2782,12 +2782,12 @@
     const form = el("form", { id: "ticket-form", class: "card" }, [
       el("h1", { text: "Add ticket" }),
       el("p", { class: "back" }, [el("a", { href: "#", text: "All tickets" })]),
-      el("p", { class: "lede", text: "Type the jobs here. Add ticket opens the camera. Choose photos if they are already on the phone." }),
+      el("p", { class: "lede", text: "Type the jobs here, or use Add ticket or Camera to read a photo and save it in one step." }),
       el("button", {
         type: "button",
         class: "button-small",
-        text: "Choose photos",
-        onclick: () => startLibrary(null)
+        text: "Camera",
+        onclick: () => openPhotoChoices(null)
       }),
       el("label", { class: "field" }, [el("span", { text: "Vehicle" }), vehicleInput]),
       el("label", { class: "field" }, [el("span", { text: "Date" }), dateInput]),
