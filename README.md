@@ -180,7 +180,9 @@ Sign out on a shared computer when the list is done. After the invites migration
 node logic.test.js
 ```
 
-GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201j`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
+GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201k`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
+
+An **Alignment check** at 0.6 hours has **Sold alignment**. That changes the line to **Alignment (sold)** at 1.2 hours and keeps the check mark. **Undo sold** puts the 0.6 check back. The button is also on the add-ticket review list before the ticket is saved.
 
 A finished car can wait for pickup. Those hours are listed under Waiting and are not in a pay week. **RTI** pays the full hours in the week RTI was marked, and that week wins even if the car is also marked picked up. Before using it, run `supabase/migrations/20261201220000_pause_rti.sql`. It adds `paused_at` and `rti_at` if they are missing.
 

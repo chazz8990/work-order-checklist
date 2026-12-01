@@ -1090,6 +1090,36 @@
     event.stopPropagation();
   }
 
+  function alignmentButton(ticket, job) {
+    const action = Logic.alignmentAction(job);
+    if (!action) return null;
+    return el("button", {
+      type: "button",
+      class: "button-small sold-alignment",
+      text: action === "sell" ? "Sold alignment" : "Undo sold",
+      onclick: async (event) => {
+        stopToggle(event);
+        if (state.saving) return;
+        const next = Logic.soldAlignmentPatch(job);
+        if (!next) return;
+        state.saving = true;
+        try {
+          await saveJobPatch(ticket, job, {
+            name: next.name,
+            hours: Logic.formatHours(next.tenths)
+          }, () => {
+            job.name = next.name;
+            job.tenths = next.tenths;
+          });
+          state.saving = false;
+          render();
+        } catch (error) {
+          state.saving = false;
+        }
+      }
+    });
+  }
+
   async function saveJobPatch(ticket, job, patch, apply, rollback) {
     const previous = { name: job.name, tenths: job.tenths };
     apply();
@@ -1450,6 +1480,7 @@
         ]),
         hoursButton(ticket, job),
         el("div", { class: "job-tools" }, [
+          alignmentButton(ticket, job),
           el("button", {
             type: "button",
             class: "button-small",
@@ -1739,7 +1770,42 @@
         }
         updateLive();
       });
-      row.querySelector(".job-hours-input").addEventListener("input", updateLive);
+      row.querySelector(".job-hours-input").addEventListener("input", () => {
+        updateLive();
+        refreshSoldButton(row);
+      });
+      row.querySelector(".job-name-input").addEventListener("input", () => refreshSoldButton(row));
+      refreshSoldButton(row);
+    }
+
+    function refreshSoldButton(row) {
+      const existing = row.querySelector(".sold-alignment");
+      if (existing) existing.remove();
+      const name = row.querySelector(".job-name-input").value;
+      const raw = hoursInputValue(row.querySelector(".job-hours-input").value);
+      let tenths = null;
+      try {
+        if (raw) tenths = Logic.toTenths(raw);
+      } catch (error) {
+        tenths = null;
+      }
+      if (tenths == null) return;
+      const action = Logic.alignmentAction({ name: name, tenths: tenths });
+      if (!action) return;
+      const button = el("button", {
+        type: "button",
+        class: "button-small sold-alignment",
+        text: action === "sell" ? "Sold alignment" : "Undo sold"
+      });
+      button.addEventListener("click", () => {
+        const next = Logic.soldAlignmentPatch({ name: name, tenths: tenths });
+        if (!next) return;
+        row.querySelector(".job-name-input").value = next.name;
+        row.querySelector(".job-hours-input").value = Logic.formatHours(next.tenths);
+        updateLive();
+        refreshSoldButton(row);
+      });
+      row.append(button);
     }
 
     function addRow() {
@@ -1809,6 +1875,7 @@
         const row = addRow();
         row.querySelector(".job-name-input").value = job.name;
         row.querySelector(".job-hours-input").value = Logic.formatHours(job.tenths);
+        refreshSoldButton(row);
         if (job.lowConfidence) {
           row.classList.add("is-uncertain");
           row.append(el("p", { class: "uncertain-note", text: "Check this line" }));
