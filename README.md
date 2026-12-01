@@ -180,7 +180,7 @@ Sign out on a shared computer when the list is done. After the invites migration
 node logic.test.js
 ```
 
-GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201n`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
+GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201o`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
 
 **Menu** in the green bar holds **Invite someone** and **Sign out**. **Home** stays in the bar. Tap outside the menu to close it.
 
