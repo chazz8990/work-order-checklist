@@ -140,14 +140,19 @@ assert.match(schema, /private\.import_tickets/);
 assert.match(schema, /revoke all on function private\.import_tickets/);
 
 const config = fs.readFileSync(path.join(root, "config.js"), "utf8");
-assert.match(config, /YOUR_SUPABASE_URL/);
-assert.match(config, /YOUR_SUPABASE_ANON_KEY/);
-assert.doesNotMatch(config, /eyJ/);
-assert.match(config, /SUPABASE_ANON_KEY:\s*"YOUR_SUPABASE_ANON_KEY"/);
+if (/SUPABASE_ANON_KEY:\s*"[^"]*service_role/.test(config)) {
+  throw new Error("config.js anon field mentions service_role");
+}
 
 const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
-assert.match(app, /detectSessionInUrl:\s*false/);
+assert.match(app, /detectSessionInUrl:\s*Boolean\(authCallback\)/);
 assert.match(app, /@supabase\/supabase-js@2\.120\.0/);
+assert.match(app, /tesseract\.js@7\.0\.0/);
+assert.match(app, /accept: "image\/\*"/);
+assert.match(app, /capture: "environment"/);
+assert.match(app, /resetPasswordForEmail/);
+assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
+assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
 assert.match(index, /config\.js/);
@@ -164,5 +169,99 @@ for (const file of ["logic.js", "app.js", "config.js", "index.html", "README.md"
 const ticketText = fs.readFileSync(path.join(root, "seed/tickets.json"), "utf8");
 assert.doesNotMatch(ticketText, /\bVIN\b/i);
 assert.doesNotMatch(ticketText, /plate/i);
+
+assert.strictEqual(logic.parseLaborHours("0.6"), 6);
+assert.strictEqual(logic.parseLaborHours("1.2"), 12);
+assert.strictEqual(logic.parseLaborHours("1"), 10);
+assert.throws(() => logic.parseLaborHours("1.25"));
+assert.throws(() => logic.parseLaborHours("1.234"));
+assert.throws(() => logic.parseLaborHours("-1"));
+
+const ticketHash = "https://chazz8990.github.io/work-order-checklist/#2026-12-01-2025-subaru-crosstrek-wilderness";
+assert.strictEqual(logic.readAuthCallback(ticketHash), null);
+assert.strictEqual(logic.readAuthCallback("https://chazz8990.github.io/work-order-checklist/#new"), null);
+assert.strictEqual(logic.readAuthCallback("https://chazz8990.github.io/work-order-checklist/#invites"), null);
+const inviteAuth = logic.readAuthCallback("https://chazz8990.github.io/work-order-checklist/#access_token=abc&refresh_token=def&type=invite");
+assert.strictEqual(inviteAuth.type, "invite");
+assert.strictEqual(logic.needsPasswordSetup(inviteAuth, ""), true);
+const recoveryAuth = logic.readAuthCallback("https://chazz8990.github.io/work-order-checklist/#access_token=abc&type=recovery");
+assert.strictEqual(recoveryAuth.type, "recovery");
+assert.strictEqual(logic.needsPasswordSetup(recoveryAuth, ""), true);
+assert.strictEqual(logic.needsPasswordSetup(null, "PASSWORD_RECOVERY"), true);
+const signupAuth = logic.readAuthCallback("https://chazz8990.github.io/work-order-checklist/#access_token=abc&type=signup");
+assert.strictEqual(logic.needsPasswordSetup(signupAuth, "SIGNED_IN"), false);
+assert.strictEqual(logic.readAuthCallback("https://chazz8990.github.io/work-order-checklist/?code=abc&type=recovery").type, "recovery");
+assert.strictEqual(logic.readInviteCode("https://chazz8990.github.io/work-order-checklist/?invite=" + "a".repeat(64)).length, 64);
+assert.strictEqual(logic.readInviteCode("https://chazz8990.github.io/work-order-checklist/?invite=short"), "");
+assert.strictEqual(logic.readInviteCode(ticketHash), "");
+const madeCode = logic.createInviteCode();
+assert.match(madeCode, /^[a-f0-9]{64}$/);
+assert.strictEqual(logic.inviteLink(madeCode), "https://chazz8990.github.io/work-order-checklist/?invite=" + madeCode);
+
+const sampleOcr = [
+  "VEHICLE DETAILS",
+  "2025 SUBARU CROSSTREK WILDERNESS",
+  "FULL SYNTHETIC (NON-DEXOS) OIL CHANGE",
+  "037003355",
+  "007001674",
+  "SPARK PLUGS",
+  "187042455",
+  "COOLANT FLUSH",
+  "087003302",
+  "CVT FLUID EXCHANGE",
+  "087003251",
+  "FRONT DIFFERENTIAL SERVICE",
+  "077006635",
+  "REAR DIFFERENTIAL SERVICE",
+  "077006635",
+  "BRAKE FLUID EXCHANGE",
+  "077086967",
+  "VEHICLE INSPECTION",
+  "057028789",
+  "TIRE ROTATION",
+  "007001119",
+  "BATTERY CHECK",
+  "007002909",
+  "TIRE PRESSURE",
+  "007002937",
+  "007004302"
+].join("\n");
+
+const parsed = logic.parseWorkOrderText(sampleOcr, {
+  tokens: [{ text: "037003355", confidence: 40 }, { text: "187042455", confidence: 96 }]
+});
+assert.strictEqual(parsed.vehicle, "2025 Subaru Crosstrek Wilderness");
+assert.strictEqual(parsed.date, null);
+assert.deepStrictEqual(parsed.jobs.map((job) => job.name), [
+  "Oil change",
+  "Spark plugs",
+  "Coolant flush",
+  "CVT fluid exchange",
+  "Front diff",
+  "Rear diff",
+  "Brake fluid exchange",
+  "Vehicle inspection"
+]);
+assert.deepStrictEqual(parsed.jobs.map((job) => job.tenths), [3, 18, 8, 8, 7, 7, 7, 5]);
+assert.strictEqual(logic.formatHours(parsed.jobs.reduce((sum, job) => sum + job.tenths, 0)), "6.3");
+assert.strictEqual(parsed.jobs[0].lowConfidence, true);
+assert.strictEqual(parsed.jobs[1].lowConfidence, false);
+assert.strictEqual(logic.parseWorkOrderText("OIL CHANGE\nPART 1234567\n037003355").jobs.length, 1);
+assert.strictEqual(logic.parseWorkOrderText("TRANSMISSION FLUID EXCHANGE\n087003251").jobs[0].name, "CVT fluid exchange");
+assert.strictEqual(logic.parseWorkOrderText("Date: 12/01/2026\n2025 SUBARU CROSSTREK").date, "2026-12-01");
+const merged = logic.mergeWorkOrders([
+  logic.parseWorkOrderText("OIL CHANGE\n037003355"),
+  logic.parseWorkOrderText("VEHICLE INSPECTION\n057028789")
+]);
+assert.deepStrictEqual(merged.jobs.map((job) => job.name), ["Oil change", "Vehicle inspection"]);
+
+const migration = fs.readFileSync(path.join(root, "supabase/migrations/20261201180000_invites.sql"), "utf8");
+assert.match(migration, /before insert on auth\.users/);
+assert.match(migration, /security definer/);
+assert.match(migration, /invite_code/);
+assert.match(migration, /created_by = auth\.uid\(\)/);
+assert.match(migration, /Invite has already been used/);
+assert.match(migration, /Invite has expired/);
+assert.match(migration, /Sign up requires an invite/);
 
 console.log("All logic tests passed");

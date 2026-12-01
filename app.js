@@ -3,17 +3,22 @@
   "use strict";
 
   const SUPABASE_CDN = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
+  const TESSERACT_CDN = "https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.esm.min.js";
   const Logic = window.ChecklistLogic;
 
   const state = {
     api: null,
     session: null,
     tickets: [],
+    invites: [],
     error: "",
     status: "",
+    notice: "",
     loading: false,
     saving: false,
-    editing: false
+    editing: false,
+    passwordSetup: false,
+    inviteCode: ""
   };
 
   const inflight = new Map();
@@ -53,6 +58,31 @@
     document.getElementById("app").replaceChildren(node);
   }
 
+  function isAuthHash(hash) {
+    return hash.indexOf("=") !== -1 && (
+      hash.indexOf("access_token=") !== -1 ||
+      hash.indexOf("error=") !== -1 ||
+      hash.indexOf("error_description=") !== -1 ||
+      hash.indexOf("token_hash=") !== -1
+    );
+  }
+
+  function clearAuthFromUrl() {
+    const url = new URL(location.href);
+    const hash = url.hash.replace(/^#/, "");
+    if (isAuthHash(hash)) url.hash = "";
+    url.searchParams.delete("code");
+    url.searchParams.delete("token_hash");
+    const type = url.searchParams.get("type");
+    if (type === "recovery" || type === "invite" || type === "signup" || type === "email") {
+      url.searchParams.delete("type");
+    }
+    const next = url.pathname + url.search + url.hash;
+    if (next !== location.pathname + location.search + location.hash) {
+      history.replaceState(null, "", next);
+    }
+  }
+
   function currentRoute() {
     const raw = location.hash.replace(/^#/, "");
     let id = raw;
@@ -61,8 +91,9 @@
     } catch (error) {
       id = raw;
     }
-    if (!id) return { name: "history" };
+    if (!id || isAuthHash(id)) return { name: "history" };
     if (id === "new") return { name: "new" };
+    if (id === "invites") return { name: "invites" };
     return { name: "ticket", id };
   }
 
@@ -128,10 +159,20 @@
   }
 
   function createSupabaseApi(client) {
+    function clientAuth() {
+      return client.auth.getSession();
+    }
+    async function userIdFromSession() {
+      const { data: sessionData, error: sessionError } = await clientAuth();
+      if (sessionError) throw asError(sessionError);
+      const userId = sessionData.session && sessionData.session.user && sessionData.session.user.id;
+      if (!userId) throw new Error("Sign in required.");
+      return userId;
+    }
     return {
       onAuthChange(callback) {
-        const { data } = client.auth.onAuthStateChange((_event, session) => {
-          callback(session);
+        const { data } = client.auth.onAuthStateChange((event, session) => {
+          callback(event, session);
         });
         return () => data.subscription.unsubscribe();
       },
@@ -170,11 +211,91 @@
           .eq("ticket_id", ticketId);
         if (error) throw asError(error);
       },
+      async updateJob(jobId, fields) {
+        const patch = {};
+        if (fields.name != null) patch.name = fields.name;
+        if (fields.hours != null) patch.hours = fields.hours;
+        const { data, error } = await client
+          .from("ticket_jobs")
+          .update(patch)
+          .eq("id", jobId)
+          .select("id");
+        if (error) throw asError(error);
+        if (!data || data.length === 0) throw new Error("Could not save the job.");
+      },
+      async addJob(ticketId, job) {
+        const userId = await userIdFromSession();
+        const { data, error } = await client
+          .from("ticket_jobs")
+          .insert({
+            ticket_id: ticketId,
+            user_id: userId,
+            position: job.position,
+            name: job.name,
+            hours: Logic.formatHours(job.tenths),
+            checked: false
+          })
+          .select("id, position, name, hours, checked");
+        if (error) throw asError(error);
+        if (!data || !data[0]) throw new Error("Could not add the job.");
+        return {
+          id: data[0].id,
+          name: data[0].name,
+          tenths: Logic.toTenths(data[0].hours),
+          checked: Boolean(data[0].checked),
+          position: Number(data[0].position)
+        };
+      },
+      async deleteJob(jobId) {
+        const { data, error } = await client
+          .from("ticket_jobs")
+          .delete()
+          .eq("id", jobId)
+          .select("id");
+        if (error) throw asError(error);
+        if (!data || data.length === 0) throw new Error("Could not delete the job.");
+      },
+      async resetPassword(email) {
+        const { error } = await client.auth.resetPasswordForEmail(String(email).trim(), {
+          redirectTo: Logic.SITE_URL
+        });
+        if (error) throw asError(error);
+      },
+      async updatePassword(password) {
+        const { error } = await client.auth.updateUser({ password: String(password) });
+        if (error) throw asError(error);
+      },
+      async signUp(email, password, inviteCode) {
+        const { data, error } = await client.auth.signUp({
+          email: String(email).trim(),
+          password: String(password),
+          options: {
+            data: { invite_code: inviteCode },
+            emailRedirectTo: Logic.SITE_URL
+          }
+        });
+        if (error) throw asError(error);
+        return data;
+      },
+      async listInvites() {
+        const { data, error } = await client
+          .from("invites")
+          .select("code, created_at, used_at, expires_at")
+          .order("created_at", { ascending: false });
+        if (error) throw asError(error);
+        return data || [];
+      },
+      async createInvite(code) {
+        const userId = await userIdFromSession();
+        const { error } = await client.from("invites").insert({ code, created_by: userId });
+        if (error) throw asError(error);
+      },
+      async revokeInvite(code) {
+        const { error } = await client.from("invites").delete().eq("code", code);
+        if (error) throw asError(error);
+      },
       async createTicket(input) {
-        const { data: sessionData, error: sessionError } = await client.auth.getSession();
-        if (sessionError) throw asError(sessionError);
-        const userId = sessionData.session && sessionData.session.user && sessionData.session.user.id;
-        if (!userId) throw new Error("Sign in required.");
+        const userId = await userIdFromSession();
 
         const { error: ticketError } = await client.from("tickets").insert({
           id: input.id,
@@ -233,8 +354,11 @@
     const signedIn = Boolean(state.session);
     const route = currentRoute();
     const actions = [];
-    if (signedIn && route.name !== "new") {
+    if (signedIn && !state.passwordSetup && route.name !== "new") {
       actions.push(el("a", { href: "#new", class: "top-link", text: "Add ticket" }));
+    }
+    if (signedIn && !state.passwordSetup && route.name !== "invites") {
+      actions.push(el("a", { href: "#invites", class: "top-link", text: "Invite someone" }));
     }
     if (signedIn) {
       actions.push(el("button", {
@@ -246,14 +370,16 @@
     }
     const parts = Array.isArray(content) ? content : [content];
     const narrow = options && options.narrow;
+    const mainClass = narrow ? "wrap wrap-narrow" : options && options.wide ? "wrap wrap-dual" : "wrap";
     return el("div", { class: "page" }, [
       el("header", { class: "topbar" }, [
         el("a", { class: "brand", href: "#", text: "Work orders" }),
         el("div", { class: "top-actions" }, actions)
       ]),
-      el("main", { class: narrow ? "wrap wrap-narrow" : "wrap" }, [
+      el("main", { class: mainClass }, [
         el("p", { class: "banner", role: "alert", "data-error": "true", text: state.error || "" }),
         el("p", { class: "status", role: "status", "data-status": "true", text: state.status || "" }),
+        el("p", { class: "notice", "data-notice": "true", text: state.notice || "" }),
         ...parts
       ])
     ]);
@@ -303,12 +429,14 @@
       maxlength: "200"
     });
     const submit = el("button", { class: "button-primary", type: "submit", text: "Sign in" });
+    const forgot = el("button", { type: "button", class: "text-button", text: "Forgot password?" });
     const form = el("form", { id: "sign-in-form", class: "card" }, [
       el("h1", { text: "Sign in" }),
       el("p", { class: "lede", text: "Use the account set up for this checklist." }),
       el("label", { class: "field" }, [el("span", { text: "Email" }), email]),
       el("label", { class: "field" }, [el("span", { text: "Password" }), password]),
-      submit
+      submit,
+      forgot
     ]);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -317,6 +445,7 @@
       submit.disabled = true;
       setError("");
       setStatus("");
+      state.notice = "";
       try {
         await state.api.signIn(email.value, password.value);
         state.saving = false;
@@ -326,11 +455,151 @@
         setError(error.message || "Could not sign in.");
       }
     });
+    forgot.addEventListener("click", async () => {
+      const emailValue = email.value.trim();
+      if (!emailValue) {
+        setError("Enter your email, then choose Forgot password.");
+        return;
+      }
+      setError("");
+      setStatus("Sending…");
+      try {
+        await state.api.resetPassword(emailValue);
+        state.notice = "Check your email for a link to set a new password.";
+        setStatus("");
+        const notice = document.querySelector("[data-notice]");
+        if (notice) notice.textContent = state.notice;
+      } catch (error) {
+        setStatus("");
+        setError(error.message || "Could not send the reset link.");
+      }
+    });
     return shell(form, { narrow: true });
   }
 
-  function drawHistory() {
-    document.title = "Work orders";
+  function passwordPair(prefix) {
+    const password = el("input", {
+      id: prefix + "-password",
+      type: "password",
+      autocomplete: "new-password",
+      required: true,
+      minlength: "8",
+      maxlength: "200"
+    });
+    const confirm = el("input", {
+      id: prefix + "-confirm",
+      type: "password",
+      autocomplete: "new-password",
+      required: true,
+      minlength: "8",
+      maxlength: "200"
+    });
+    return { password, confirm };
+  }
+
+  function readNewPassword(password, confirm) {
+    if (password.value.length < 8) throw new Error("Use at least 8 characters.");
+    if (password.value !== confirm.value) throw new Error("Those passwords do not match.");
+    return password.value;
+  }
+
+  function drawSetPassword() {
+    document.title = "Set your password · Work orders";
+    const fields = passwordPair("set");
+    const submit = el("button", { class: "button-primary", type: "submit", text: "Save password" });
+    const form = el("form", { id: "set-password-form", class: "card" }, [
+      el("h1", { text: "Set your password" }),
+      el("p", { class: "lede", text: "Choose a password for this checklist." }),
+      el("label", { class: "field" }, [el("span", { text: "Password" }), fields.password]),
+      el("label", { class: "field" }, [el("span", { text: "Confirm password" }), fields.confirm]),
+      submit
+    ]);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (state.saving) return;
+      let password;
+      try {
+        password = readNewPassword(fields.password, fields.confirm);
+      } catch (error) {
+        setError(error.message);
+        return;
+      }
+      state.saving = true;
+      submit.disabled = true;
+      setError("");
+      try {
+        await state.api.updatePassword(password);
+        state.passwordSetup = false;
+        state.saving = false;
+        state.notice = "";
+        clearAuthFromUrl();
+        if (location.hash) location.hash = "";
+        else render({ resetScroll: true });
+        refresh();
+      } catch (error) {
+        state.saving = false;
+        submit.disabled = false;
+        setError(error.message || "Could not save the password.");
+      }
+    });
+    return shell(form, { narrow: true });
+  }
+
+  function drawSignUp() {
+    document.title = "Sign up · Work orders";
+    const email = el("input", {
+      id: "sign-up-email",
+      type: "email",
+      autocomplete: "username",
+      autocapitalize: "none",
+      spellcheck: "false",
+      required: true,
+      maxlength: "200"
+    });
+    const fields = passwordPair("sign-up");
+    const submit = el("button", { class: "button-primary", type: "submit", text: "Create account" });
+    const form = el("form", { id: "sign-up-form", class: "card" }, [
+      el("h1", { text: "Sign up" }),
+      el("p", { class: "lede", text: "This invite creates one account." }),
+      el("label", { class: "field" }, [el("span", { text: "Email" }), email]),
+      el("label", { class: "field" }, [el("span", { text: "Password" }), fields.password]),
+      el("label", { class: "field" }, [el("span", { text: "Confirm password" }), fields.confirm]),
+      submit
+    ]);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (state.saving) return;
+      let password;
+      try {
+        password = readNewPassword(fields.password, fields.confirm);
+      } catch (error) {
+        setError(error.message);
+        return;
+      }
+      state.saving = true;
+      submit.disabled = true;
+      setError("");
+      try {
+        const result = await state.api.signUp(email.value, password, state.inviteCode);
+        state.saving = false;
+        submit.disabled = false;
+        if (!result || !result.session) {
+          state.notice = "Check your email to confirm the account. Then sign in.";
+          const notice = document.querySelector("[data-notice]");
+          if (notice) notice.textContent = state.notice;
+        }
+      } catch (error) {
+        state.saving = false;
+        submit.disabled = false;
+        const message = error.message || "Could not create the account.";
+        if (/invite/i.test(message)) setError("This invite is missing, used, or expired.");
+        else setError(message);
+      }
+    });
+    return shell(form, { narrow: true });
+  }
+
+  function historyBlocks() {
     const weeks = Logic.groupByPayWeek(state.tickets);
     const blocks = [
       el("div", { class: "page-head" }, [
@@ -344,7 +613,7 @@
     if (weeks.length === 0) {
       blocks.push(el("p", { text: "No tickets yet." }));
       blocks.push(el("a", { class: "button-primary", href: "#new", text: "Add ticket" }));
-      return shell(blocks);
+      return blocks;
     }
     for (const week of weeks) {
       const section = el("section", { class: "week" }, [
@@ -375,7 +644,12 @@
       }
       blocks.push(section);
     }
-    return shell(blocks);
+    return blocks;
+  }
+
+  function drawHistory() {
+    document.title = "Work orders";
+    return shell(historyBlocks());
   }
 
   function paintTotals(ticket) {
@@ -397,8 +671,12 @@
       const row = document.querySelector('[data-job-id="' + CSS.escape(job.id) + '"]');
       if (!row) continue;
       row.classList.toggle("is-checked", job.checked);
-      const box = row.querySelector("input");
+      const box = row.querySelector('input[type="checkbox"]');
       if (box) box.checked = job.checked;
+      const name = row.querySelector(".job-name");
+      if (name) name.textContent = job.name;
+      const hoursButton = row.querySelector(".hours-button");
+      if (hoursButton) hoursButton.textContent = Logic.formatHours(job.tenths) + " hrs";
     }
     paintTotals(ticket);
   }
@@ -464,28 +742,255 @@
     }
   }
 
-  function drawTicket(id) {
+  function stopToggle(event) {
+    event.stopPropagation();
+  }
+
+  async function saveJobPatch(ticket, job, patch, apply, rollback) {
+    const previous = { name: job.name, tenths: job.tenths };
+    apply();
+    noteLocalEdit();
+    paintTotals(ticket);
+    paintTicket(ticket);
+    setStatus("Saving…");
+    try {
+      await state.api.updateJob(job.id, patch);
+      setStatus("Saved");
+      setError("");
+    } catch (error) {
+      job.name = previous.name;
+      job.tenths = previous.tenths;
+      if (rollback) rollback();
+      paintTotals(ticket);
+      paintTicket(ticket);
+      setStatus("");
+      setError(error.message || "Could not save the job.");
+      throw error;
+    }
+  }
+
+  function beginHoursEdit(ticket, job, button) {
+    const input = el("input", {
+      class: "hours-editor",
+      type: "text",
+      inputmode: "decimal",
+      value: Logic.formatHours(job.tenths),
+      "aria-label": "Hours for " + job.name
+    });
+    button.replaceWith(input);
+    input.focus();
+    input.select();
+    let closed = false;
+    function restore() {
+      const next = hoursButton(ticket, job);
+      input.replaceWith(next);
+    }
+    async function commit() {
+      if (closed) return;
+      const raw = input.value;
+      if (raw.trim().replace(",", ".") === Logic.formatHours(job.tenths)) {
+        closed = true;
+        restore();
+        return;
+      }
+      let tenths;
+      try {
+        tenths = Logic.parseLaborHours(raw);
+      } catch (error) {
+        setError(error.message);
+        return;
+      }
+      closed = true;
+      try {
+        await saveJobPatch(ticket, job, { hours: Logic.formatHours(tenths) }, () => {
+          job.tenths = tenths;
+        });
+        restore();
+      } catch (error) {
+        closed = false;
+        input.focus();
+      }
+    }
+    input.addEventListener("keydown", (event) => {
+      stopToggle(event);
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commit();
+      }
+      if (event.key === "Escape") {
+        closed = true;
+        setError("");
+        restore();
+      }
+    });
+    input.addEventListener("click", stopToggle);
+    input.addEventListener("mousedown", stopToggle);
+    input.addEventListener("blur", () => commit());
+  }
+
+  function hoursButton(ticket, job) {
+    const button = el("button", {
+      type: "button",
+      class: "hours-button",
+      text: Logic.formatHours(job.tenths) + " hrs",
+      "aria-label": "Edit hours for " + job.name
+    });
+    button.addEventListener("click", (event) => {
+      stopToggle(event);
+      beginHoursEdit(ticket, job, button);
+    });
+    button.addEventListener("mousedown", stopToggle);
+    return button;
+  }
+
+  function beginNameEdit(ticket, job, row) {
+    const nameNode = row.querySelector(".job-name");
+    if (!nameNode) return;
+    const input = el("input", {
+      class: "name-editor",
+      type: "text",
+      maxlength: "160",
+      value: job.name,
+      "aria-label": "Job name"
+    });
+    nameNode.replaceWith(input);
+    input.focus();
+    input.select();
+    let closed = false;
+    function restore() {
+      const span = el("span", { class: "job-name", text: job.name });
+      input.replaceWith(span);
+    }
+    async function commit() {
+      if (closed) return;
+      const name = Logic.cleanText(input.value);
+      if (!name) {
+        setError("Enter a job name.");
+        return;
+      }
+      if (name === job.name) {
+        closed = true;
+        restore();
+        return;
+      }
+      closed = true;
+      try {
+        await saveJobPatch(ticket, job, { name }, () => {
+          job.name = name;
+        });
+        restore();
+      } catch (error) {
+        closed = false;
+        input.focus();
+      }
+    }
+    input.addEventListener("keydown", (event) => {
+      stopToggle(event);
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commit();
+      }
+      if (event.key === "Escape") {
+        closed = true;
+        setError("");
+        restore();
+      }
+    });
+    input.addEventListener("click", stopToggle);
+    input.addEventListener("mousedown", stopToggle);
+    input.addEventListener("blur", () => commit());
+  }
+
+  async function removeJob(ticket, job) {
+    if (state.saving) return;
+    if (!window.confirm("Delete this job?")) return;
+    state.saving = true;
+    noteLocalEdit();
+    setStatus("Saving…");
+    try {
+      await state.api.deleteJob(job.id);
+      ticket.jobs = ticket.jobs.filter((item) => item.id !== job.id);
+      state.saving = false;
+      setStatus("Saved");
+      render();
+    } catch (error) {
+      state.saving = false;
+      setStatus("");
+      setError(error.message || "Could not delete the job.");
+    }
+  }
+
+  async function addJobToTicket(ticket, nameInput, hoursInput) {
+    if (state.saving) return;
+    const name = Logic.cleanText(nameInput.value);
+    let tenths;
+    try {
+      if (!name) throw new Error("Enter a job name.");
+      tenths = Logic.parseLaborHours(hoursInput.value);
+    } catch (error) {
+      setError(error.message);
+      return;
+    }
+    const position = ticket.jobs.reduce((max, job) => Math.max(max, job.position || 0), -1) + 1;
+    state.saving = true;
+    noteLocalEdit();
+    setStatus("Saving…");
+    try {
+      const created = await state.api.addJob(ticket.id, { name, tenths, position });
+      ticket.jobs.push(created);
+      state.saving = false;
+      setStatus("Saved");
+      setError("");
+      render();
+    } catch (error) {
+      state.saving = false;
+      setStatus("");
+      setError(error.message || "Could not add the job.");
+    }
+  }
+
+  function ticketBlocks(id) {
     const ticket = state.tickets.find((item) => item.id === id);
     if (!ticket) {
-      document.title = "Ticket not found · Work orders";
-      return shell([
+      return [
         el("h1", { text: "Ticket not found" }),
         el("p", { text: "No ticket matches this link." }),
         el("p", { class: "back" }, [el("a", { href: "#", text: "All tickets" })])
-      ]);
+      ];
     }
-    document.title = ticket.vehicle + " · Work orders";
     const total = Logic.ticketTenths(ticket);
     const done = Logic.doneTenths(ticket);
     const rows = ticket.jobs.map((job) => {
       const box = el("input", { type: "checkbox", checked: job.checked });
-      const row = el("label", {
+      const row = el("div", {
         class: job.checked ? "job is-checked" : "job",
         "data-job-id": job.id
       }, [
-        box,
-        el("span", { class: "job-name", text: job.name }),
-        el("span", { class: "job-hours", text: Logic.formatHours(job.tenths) + " hrs" })
+        el("label", { class: "job-check" }, [
+          box,
+          el("span", { class: "job-name", text: job.name })
+        ]),
+        hoursButton(ticket, job),
+        el("div", { class: "job-tools" }, [
+          el("button", {
+            type: "button",
+            class: "button-small",
+            text: "Edit name",
+            onclick: (event) => {
+              stopToggle(event);
+              beginNameEdit(ticket, job, row);
+            }
+          }),
+          el("button", {
+            type: "button",
+            class: "button-small",
+            text: "Delete",
+            onclick: (event) => {
+              stopToggle(event);
+              removeJob(ticket, job);
+            }
+          })
+        ])
       ]);
       box.addEventListener("change", () => {
         if (box.checked === job.checked) return;
@@ -493,7 +998,32 @@
       });
       return row;
     });
-    return shell([
+    const newName = el("input", {
+      class: "job-name-input",
+      type: "text",
+      maxlength: "160",
+      placeholder: "Job name",
+      autocomplete: "off",
+      "aria-label": "New job name"
+    });
+    const newHours = el("input", {
+      class: "job-hours-input",
+      type: "text",
+      inputmode: "decimal",
+      placeholder: "0.0",
+      "aria-label": "New job hours"
+    });
+    const addJobForm = el("form", { id: "add-job-form", class: "add-job" }, [
+      el("h2", { text: "Add a job" }),
+      newName,
+      newHours,
+      el("button", { class: "button-primary", type: "submit", text: "Add job" })
+    ]);
+    addJobForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      addJobToTicket(ticket, newName, newHours);
+    });
+    return [
       el("p", { class: "back" }, [el("a", { href: "#", text: "All tickets" })]),
       el("h1", { class: "vehicle-title", text: ticket.vehicle }),
       el("p", { class: "ticket-date", text: Logic.formatLongDate(ticket.date) }),
@@ -514,6 +1044,7 @@
           onclick: () => copyLink(ticket.id)
         })
       ]),
+      addJobForm,
       el("div", { class: "totals" }, [
         el("span", {}, ["Done ", el("strong", { "data-done": "true", text: Logic.formatHours(done) + " hrs" })]),
         el("span", {}, ["Left ", el("strong", { "data-left": "true", text: Logic.formatHours(total - done) + " hrs" })]),
@@ -522,11 +1053,58 @@
           el("strong", { "data-total": "true", text: Logic.formatHours(total) + " hrs" })
         ])
       ])
-    ]);
+    ];
+  }
+
+  function drawTicket(id) {
+    const ticket = state.tickets.find((item) => item.id === id);
+    document.title = ticket ? ticket.vehicle + " · Work orders" : "Ticket not found · Work orders";
+    return shell(ticketBlocks(id));
   }
 
   function hoursInputValue(value) {
     return String(value || "").trim().replace(",", ".");
+  }
+
+  function tokensFromOcr(data) {
+    const tokens = [];
+    const blocks = (data && data.blocks) || [];
+    blocks.forEach((block) => {
+      ((block && block.paragraphs) || []).forEach((paragraph) => {
+        ((paragraph && paragraph.lines) || []).forEach((line) => {
+          ((line && line.words) || []).forEach((word) => {
+            tokens.push({ text: word.text, confidence: word.confidence });
+          });
+        });
+      });
+    });
+    return tokens;
+  }
+
+  async function readWorkOrderPhotos(files, onProgress) {
+    const mod = await import(TESSERACT_CDN);
+    if (typeof mod.createWorker !== "function") throw new Error("The reader did not load.");
+    const worker = await mod.createWorker("eng", 1, {
+      workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/worker.min.js",
+      corePath: "https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0",
+      logger(message) {
+        if (message && message.status === "recognizing text") {
+          onProgress({ progress: message.progress || 0 });
+        }
+      }
+    });
+    const parts = [];
+    try {
+      for (let index = 0; index < files.length; index += 1) {
+        onProgress({ index, count: files.length, progress: 0 });
+        const result = await worker.recognize(files[index], {}, { blocks: true });
+        const data = result && result.data;
+        parts.push(Logic.parseWorkOrderText(data ? data.text : "", { tokens: tokensFromOcr(data) }));
+      }
+    } finally {
+      await worker.terminate();
+    }
+    return Logic.mergeWorkOrders(parts);
   }
 
   function drawForm() {
@@ -608,9 +1186,73 @@
     addRow();
     addRow();
 
+    const photoInput = el("input", {
+      id: "work-order-photos",
+      type: "file",
+      accept: "image/*",
+      multiple: true,
+      capture: "environment"
+    });
+    const photoBox = el("div", { class: "photo-box" }, [
+      el("p", { class: "photo-title", text: "Add from photo" }),
+      el("p", { class: "lede", text: "Take or choose photos of the work order. They stay on this device and are discarded after reading." }),
+      el("label", { class: "button-small photo-label", text: "Choose photos" }, [photoInput]),
+      el("p", { class: "photo-progress", "data-photo-progress": "true", text: "" })
+    ]);
+
+    function fillFromPhoto(parsed) {
+      if (parsed.vehicle) vehicleInput.value = parsed.vehicle;
+      if (parsed.date) dateInput.value = parsed.date;
+      if (!parsed.jobs.length) {
+        setError("No labor lines found in the photo. Add the jobs yourself.");
+        updateLive();
+        return;
+      }
+      list.replaceChildren();
+      parsed.jobs.forEach((job) => {
+        const row = addRow();
+        row.querySelector(".job-name-input").value = job.name;
+        row.querySelector(".job-hours-input").value = Logic.formatHours(job.tenths);
+        if (job.lowConfidence) {
+          row.classList.add("is-uncertain");
+          row.append(el("p", { class: "uncertain-note", text: "Check this line" }));
+        }
+      });
+      setError("");
+      state.notice = "Review the jobs before saving.";
+      const notice = document.querySelector("[data-notice]");
+      if (notice) notice.textContent = state.notice;
+      updateLive();
+    }
+
+    photoInput.addEventListener("change", async () => {
+      const files = Array.from(photoInput.files || []);
+      photoInput.value = "";
+      if (!files.length || state.saving) return;
+      state.saving = true;
+      setError("");
+      const progress = photoBox.querySelector("[data-photo-progress]");
+      try {
+        const parsed = await readWorkOrderPhotos(files, (update) => {
+          const current = (update.index || 0) + 1;
+          const count = update.count || files.length;
+          const percent = Math.round((update.progress || 0) * 100);
+          if (progress) progress.textContent = "Reading photo " + current + " of " + count + "… " + percent + "%";
+        });
+        if (progress) progress.textContent = "";
+        fillFromPhoto(parsed);
+      } catch (error) {
+        if (progress) progress.textContent = "";
+        setError(error.message || "Could not read the photo. Add the jobs yourself.");
+      } finally {
+        state.saving = false;
+      }
+    });
+
     const form = el("form", { id: "ticket-form", class: "card" }, [
       el("h1", { text: "Add ticket" }),
       el("p", { class: "back" }, [el("a", { href: "#", text: "All tickets" })]),
+      photoBox,
       el("label", { class: "field" }, [el("span", { text: "Vehicle" }), vehicleInput]),
       el("label", { class: "field" }, [el("span", { text: "Date" }), dateInput]),
       el("fieldset", { class: "jobs-editor" }, [
@@ -719,10 +1361,82 @@
     ]);
   }
 
+  function drawInvites() {
+    document.title = "Invite someone · Work orders";
+    const list = el("div", { class: "invite-list" });
+    state.invites.forEach((invite) => {
+      const used = Boolean(invite.used_at);
+      const expired = invite.expires_at && Date.parse(invite.expires_at) < Date.now();
+      const status = used ? "Used" : expired ? "Expired" : "Open";
+      const row = el("div", { class: "invite-row" }, [
+        el("p", { class: "invite-link", text: Logic.inviteLink(invite.code) }),
+        el("p", { text: status })
+      ]);
+      if (!used) {
+        row.append(el("button", {
+          type: "button",
+          class: "button-small",
+          text: "Copy link",
+          onclick: async () => {
+            const link = Logic.inviteLink(invite.code);
+            try {
+              await navigator.clipboard.writeText(link);
+              setStatus("Link copied");
+            } catch (error) {
+              setStatus(link);
+            }
+          }
+        }));
+        row.append(el("button", {
+          type: "button",
+          class: "button-small",
+          text: "Revoke",
+          onclick: async () => {
+            try {
+              await state.api.revokeInvite(invite.code);
+              state.invites = state.invites.filter((item) => item.code !== invite.code);
+              setStatus("Revoked");
+              render();
+            } catch (error) {
+              setError(error.message || "Could not revoke the invite.");
+            }
+          }
+        }));
+      }
+      list.append(row);
+    });
+    const create = el("button", { type: "button", class: "button-primary", text: "Create invite link" });
+    create.addEventListener("click", async () => {
+      if (state.saving) return;
+      state.saving = true;
+      setError("");
+      try {
+        const code = Logic.createInviteCode();
+        await state.api.createInvite(code);
+        state.invites = [{ code, created_at: new Date().toISOString(), used_at: null, expires_at: null }].concat(state.invites);
+        state.notice = Logic.inviteLink(code);
+        state.saving = false;
+        render();
+      } catch (error) {
+        state.saving = false;
+        setError(error.message || "Could not create an invite.");
+      }
+    });
+    return shell([
+      el("p", { class: "back" }, [el("a", { href: "#", text: "All tickets" })]),
+      el("h1", { text: "Invite someone" }),
+      el("p", { class: "lede", text: "Each link creates one account. Send it to the person you choose." }),
+      create,
+      list
+    ]);
+  }
+
   function viewFor(route) {
-    if (!state.session) return drawSignIn();
-    if (state.loading && state.tickets.length === 0 && route.name !== "new") return drawLoading();
+    if (state.passwordSetup && state.session) return drawSetPassword();
+    if (!state.session) return state.inviteCode ? drawSignUp() : drawSignIn();
+    if (state.loading && state.tickets.length === 0 && route.name !== "new" && route.name !== "invites") return drawLoading();
     if (route.name === "new") return drawForm();
+    if (route.name === "invites") return drawInvites();
     if (route.name === "ticket") return drawTicket(route.id);
     return drawHistory();
   }
@@ -732,24 +1446,59 @@
     return shell(el("p", { class: "loading", text: "Loading tickets…" }));
   }
 
+  function screenMode() {
+    if (window.matchMedia("(horizontal-viewport-segments: 2)").matches) return "columns";
+    if (window.matchMedia("(vertical-viewport-segments: 2) and (horizontal-viewport-segments: 1)").matches) return "rows";
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    if (width >= 1000 && width > height) return "columns";
+    if (width >= 700 && height >= 700 && width <= height) return "rows";
+    return "single";
+  }
+
+  function dualPage(mode) {
+    const route = currentRoute();
+    const detail = route.name === "ticket"
+      ? ticketBlocks(route.id)
+      : [el("div", { class: "pane-empty" }, [
+          el("h1", { text: "Open a ticket" }),
+          el("p", { text: "The list stays on the other side of the fold." })
+        ])];
+    if (route.name === "ticket") {
+      const ticket = state.tickets.find((item) => item.id === route.id);
+      document.title = ticket ? ticket.vehicle + " · Work orders" : "Work orders";
+    } else {
+      document.title = "Work orders";
+    }
+    return shell(el("div", { class: "dual dual-" + mode }, [
+      el("section", { class: "pane pane-list", "aria-label": "Tickets" }, historyBlocks()),
+      el("section", { class: "pane pane-detail", "aria-label": "Open ticket" }, detail)
+    ]), { wide: true });
+  }
+
   function render(options) {
     const route = currentRoute();
+    const mode = screenMode();
+    document.documentElement.dataset.screen = mode;
     state.editing = Boolean(state.session) && route.name === "new";
     if (state.editing && document.getElementById("ticket-form")) {
       const banner = document.querySelector("[data-error]");
       if (banner) banner.textContent = state.error || "";
       const status = document.querySelector("[data-status]");
       if (status) status.textContent = state.status || "";
+      const notice = document.querySelector("[data-notice]");
+      if (notice) notice.textContent = state.notice || "";
       return;
     }
     const resetScroll = Boolean(options && options.resetScroll);
     const y = resetScroll ? 0 : window.scrollY;
-    mount(viewFor(route));
+    const dual = mode !== "single" && state.session && !state.passwordSetup && (route.name === "history" || route.name === "ticket");
+    mount(dual ? dualPage(mode) : viewFor(route));
     window.scrollTo(0, y);
   }
 
   async function refresh() {
-    if (!state.session) return;
+    if (!state.session || state.passwordSetup) return;
     const genAtStart = dataGeneration;
     const seq = ++refreshSeq;
     const firstLoad = state.tickets.length === 0;
@@ -782,16 +1531,25 @@
       state.loading = true;
     }
     render({ resetScroll: true });
-    if (state.session && route.name !== "new") refresh();
+    if (state.session && !state.passwordSetup && route.name !== "new") refresh();
+    if (state.session && route.name === "invites" && typeof state.api.listInvites === "function") {
+      state.api.listInvites().then((invites) => {
+        state.invites = invites;
+        if (currentRoute().name === "invites") render();
+      }).catch((error) => {
+        setError(error.message || "Could not load invites.");
+      });
+    }
   }
 
   function onVisible() {
     if (document.visibilityState !== "visible") return;
-    if (!state.session || state.editing) return;
+    if (!state.session || state.editing || state.passwordSetup) return;
     refresh();
   }
 
   async function onSignOut() {
+    state.passwordSetup = false;
     try {
       await state.api.signOut();
     } catch (error) {
@@ -807,22 +1565,41 @@
     }
     started = true;
     state.api = api;
+    const authCallback = Logic.readAuthCallback(location.href);
+    state.inviteCode = Logic.readInviteCode(location.href);
+    if (Logic.needsPasswordSetup(authCallback, "")) state.passwordSetup = true;
     window.addEventListener("hashchange", onHashChange);
     document.addEventListener("visibilitychange", onVisible);
+    let lastScreen = screenMode();
+    window.addEventListener("resize", () => {
+      const next = screenMode();
+      if (next === lastScreen) return;
+      lastScreen = next;
+      render();
+    });
     if (typeof api.subscribe === "function") {
       api.subscribe(() => {
         if (!state.session || state.editing) return;
         refresh();
       });
     }
-    api.onAuthChange((session) => {
+    api.onAuthChange((event, session) => {
+      const authEvent = typeof event === "string" ? event : "";
+      const nextSession = session === undefined ? event : session;
+      if (authEvent === "PASSWORD_RECOVERY") state.passwordSetup = true;
       const previous = state.session && state.session.user ? state.session.user.id : null;
-      const next = session && session.user ? session.user.id : null;
-      state.session = session || null;
+      const next = nextSession && nextSession.user ? nextSession.user.id : null;
+      state.session = nextSession || null;
+      if (next) clearAuthFromUrl();
       if (!next) {
         state.tickets = [];
         state.loading = false;
         state.editing = false;
+        render({ resetScroll: true });
+        return;
+      }
+      if (state.passwordSetup) {
+        state.loading = false;
         render({ resetScroll: true });
         return;
       }
@@ -832,6 +1609,7 @@
         render();
         setTimeout(() => {
           if (!state.session || !state.session.user || state.session.user.id !== next) return;
+          if (state.passwordSetup) return;
           refresh();
         }, 0);
       }
@@ -848,6 +1626,9 @@
       renderStaticMessage("Not configured", notConfiguredMessage(problem));
       return;
     }
+    const authCallback = Logic.readAuthCallback(location.href);
+    state.inviteCode = Logic.readInviteCode(location.href);
+    state.passwordSetup = Logic.needsPasswordSetup(authCallback, "");
     const cfg = window.WORK_ORDER_CONFIG;
     const url = String(cfg.SUPABASE_URL).trim().replace(/\/$/, "");
     const key = String(cfg.SUPABASE_ANON_KEY).trim();
@@ -863,7 +1644,7 @@
         auth: {
           persistSession: true,
           autoRefreshToken: true,
-          detectSessionInUrl: false,
+          detectSessionInUrl: Boolean(authCallback),
           storageKey: "work-order-checklist-auth"
         }
       });

@@ -212,6 +212,239 @@
     return configProblem(cfg) === null;
   }
 
+  const SITE_URL = "https://chazz8990.github.io/work-order-checklist/";
+  const LOW_CONFIDENCE = 75;
+
+  function parseLaborHours(value) {
+    const raw = String(value == null ? "" : value).trim().replace(",", ".");
+    if (!/^\d{1,2}(\.\d)?$/.test(raw)) {
+      throw new Error("Enter hours with one decimal, like 1.2.");
+    }
+    const tenths = toTenths(raw);
+    if (tenths < 0 || tenths > 999) {
+      throw new Error("Hours must be between 0 and 99.9.");
+    }
+    return tenths;
+  }
+
+  function pageUrl(href) {
+    return new URL(href, SITE_URL);
+  }
+
+  // Ticket links are a hash with no auth parameters. Invite links use ?invite=.
+  // Supabase session links put access_token, a code, or token_hash in the URL.
+  function readAuthCallback(href) {
+    let url;
+    try {
+      url = pageUrl(href);
+    } catch (error) {
+      return null;
+    }
+    if (url.searchParams.get("code") || url.searchParams.get("token_hash")) {
+      return { type: url.searchParams.get("type") || "", source: "query" };
+    }
+    const hash = url.hash.replace(/^#/, "");
+    if (!hash || hash.indexOf("=") === -1) return null;
+    let params;
+    try {
+      params = new URLSearchParams(hash);
+    } catch (error) {
+      return null;
+    }
+    const hasAuth = params.has("access_token") || params.has("error") || params.has("error_description") || params.has("token_hash");
+    if (!hasAuth) return null;
+    return { type: params.get("type") || "", source: "hash" };
+  }
+
+  function needsPasswordSetup(callback, event) {
+    if (event === "PASSWORD_RECOVERY") return true;
+    if (!callback) return false;
+    return callback.type === "invite" || callback.type === "recovery";
+  }
+
+  function readInviteCode(href) {
+    let url;
+    try {
+      url = pageUrl(href);
+    } catch (error) {
+      return "";
+    }
+    const code = url.searchParams.get("invite") || "";
+    if (!/^[A-Za-z0-9_-]{32,128}$/.test(code)) return "";
+    return code;
+  }
+
+  function createInviteCode() {
+    const cryptoApi = globalThis.crypto;
+    if (!cryptoApi || typeof cryptoApi.getRandomValues !== "function") {
+      throw new Error("Secure random numbers are unavailable.");
+    }
+    const bytes = new Uint8Array(32);
+    cryptoApi.getRandomValues(bytes);
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+
+  function inviteLink(code) {
+    return SITE_URL + "?invite=" + code;
+  }
+
+  function titleCaseWords(value) {
+    return cleanText(value).split(" ").filter(Boolean).map((word) => {
+      if (word.toUpperCase() === "CVT") return "CVT";
+      const lower = word.toLowerCase();
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    }).join(" ");
+  }
+
+  function friendlyJobName(heading, laborLine) {
+    const fallback = String(laborLine || "").replace(/\d[\d\s-]{5,}\d/g, " ");
+    const source = cleanText(heading) || cleanText(fallback);
+    const upper = source.toUpperCase();
+    if (!upper) return "";
+    if (/OIL\s*CHANGE/.test(upper)) return "Oil change";
+    if (/SPARK\s*PLUG/.test(upper)) return "Spark plugs";
+    if (/COOLANT/.test(upper)) return "Coolant flush";
+    if (/CVT/.test(upper) || (/TRANSMISSION/.test(upper) && /FLUID|EXCHANGE/.test(upper))) return "CVT fluid exchange";
+    if (/FRONT/.test(upper) && /DIFF/.test(upper)) return "Front diff";
+    if (/REAR/.test(upper) && /DIFF/.test(upper)) return "Rear diff";
+    if (/BRAKE\s*FLUID/.test(upper)) return "Brake fluid exchange";
+    if (/INSPECTION/.test(upper)) return "Vehicle inspection";
+    return titleCaseWords(source.replace(/\([^)]*\)/g, " "));
+  }
+
+  function laborNumbersFromLine(line) {
+    const found = [];
+    function add(digits) {
+      if (!/^\d{9}$/.test(digits) || digits.startsWith("00")) return;
+      if (found.some((item) => item.digits === digits)) return;
+      found.push({ digits, tenths: Number(digits.slice(0, 2)) });
+    }
+    const compact = line.match(/\d{9}/g) || [];
+    compact.forEach(add);
+    const spaced = line.match(/\d{3}[\s-]\d{3}[\s-]\d{3}/g) || [];
+    spaced.forEach((token) => add(token.replace(/\D/g, "")));
+    return found;
+  }
+
+  function isSectionHeading(line) {
+    if (line.length < 3 || line.length > 90) return false;
+    if ((line.match(/[A-Za-z]/g) || []).length < 3) return false;
+    if (/[@$]/.test(line) || /\d{5,}/.test(line)) return false;
+    if (/\b\d{3}[-.)\s]\d{3}\b/.test(line)) return false;
+    const upper = line.toUpperCase();
+    if (/^(QTY|QUANTITY|PRICE|AMOUNT|TOTAL|SUBTOTAL|TAX|LABOR|PART|PARTS|DESCRIPTION|PAGE|PHONE|DATE)\b/.test(upper)) return false;
+    if (/OIL\s*CHANGE|SPARK\s*PLUG|COOLANT|CVT|TRANSMISSION|DIFF|BRAKE\s*FLUID|INSPECTION|TIRE\s*ROTATION|BATTERY|TIRE\s*PRESSURE|ALIGNMENT/.test(upper)) {
+      return true;
+    }
+    const words = line.replace(/\([^)]*\)/g, " ").trim().split(/\s+/).filter(Boolean);
+    const letters = line.match(/[A-Za-z]/g) || [];
+    const uppers = letters.filter((ch) => ch === ch.toUpperCase() && ch !== ch.toLowerCase());
+    return words.length >= 3 && letters.length > 0 && uppers.length / letters.length >= 0.8 && !/\d/.test(line);
+  }
+
+  function vehicleFromLine(line) {
+    const match = line.match(/\b((?:19|20)\d{2})\s+([A-Za-z][A-Za-z.+-]*(?:\s+[A-Za-z][A-Za-z.+-]*){1,6})\b/);
+    if (!match || /\d/.test(match[2])) return "";
+    return match[1] + " " + titleCaseWords(match[2]);
+  }
+
+  function labeledDate(line) {
+    if (!/\b(date|invoiced|promised|opened)\b/i.test(line)) return null;
+    const iso = line.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+    if (iso && parseCivilDate(iso[1])) return iso[1];
+    const us = line.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\b/);
+    if (!us) return null;
+    let year = Number(us[3]);
+    if (year < 100) year += year >= 70 ? 1900 : 2000;
+    const text = String(year) + "-" + String(us[1]).padStart(2, "0") + "-" + String(us[2]).padStart(2, "0");
+    return parseCivilDate(text) ? text : null;
+  }
+
+  function confidenceForDigits(tokens, digits) {
+    if (!tokens || !tokens.length) return null;
+    for (let i = 0; i < tokens.length; i += 1) {
+      let acc = "";
+      let min = 100;
+      let used = false;
+      for (let j = i; j < tokens.length && acc.length < digits.length; j += 1) {
+        const only = String(tokens[j].text || "").replace(/\D/g, "");
+        if (!only) {
+          if (used) break;
+          continue;
+        }
+        acc += only;
+        const confidence = Number(tokens[j].confidence);
+        if (Number.isFinite(confidence)) min = Math.min(min, confidence);
+        used = true;
+        if (acc === digits) return min;
+        if (digits.indexOf(acc) !== 0) break;
+      }
+    }
+    return null;
+  }
+
+  function parseWorkOrderText(text, options) {
+    const tokens = (options && options.tokens) || [];
+    const lines = String(text || "").replace(/\r/g, "").split("\n");
+    let heading = "";
+    let vehicle = "";
+    let year = "";
+    let make = "";
+    let model = "";
+    let date = null;
+    const jobs = [];
+    lines.forEach((raw) => {
+      const line = raw.trim();
+      if (!line) return;
+      if (!date) {
+        const foundDate = labeledDate(line);
+        if (foundDate) date = foundDate;
+      }
+      const yearMatch = line.match(/^year\b[:\s]*(.*)$/i);
+      if (yearMatch) {
+        const foundYear = yearMatch[1].match(/\b((?:19|20)\d{2})\b/);
+        if (foundYear) year = foundYear[1];
+      }
+      const makeMatch = line.match(/^make\b[:\s]*(.+)$/i);
+      if (makeMatch) make = cleanText(makeMatch[1]);
+      const modelMatch = line.match(/^model\b[:\s]*(.+)$/i);
+      if (modelMatch) model = cleanText(modelMatch[1]);
+      const inlineVehicle = vehicleFromLine(line);
+      if (inlineVehicle && !vehicle) vehicle = inlineVehicle;
+      const labor = laborNumbersFromLine(line);
+      if (labor.length) {
+        labor.forEach((item) => {
+          const name = friendlyJobName(heading, line);
+          if (!name) return;
+          const confidence = confidenceForDigits(tokens, item.digits);
+          jobs.push({
+            name,
+            tenths: item.tenths,
+            lowConfidence: confidence != null && confidence < LOW_CONFIDENCE
+          });
+        });
+        return;
+      }
+      if (isSectionHeading(line)) heading = line;
+    });
+    if (!vehicle && year && make && model) {
+      vehicle = year + " " + titleCaseWords(make + " " + model);
+    }
+    return { vehicle, date, jobs };
+  }
+
+  function mergeWorkOrders(parts) {
+    let vehicle = "";
+    let date = null;
+    const jobs = [];
+    (parts || []).forEach((part) => {
+      if (!vehicle && part.vehicle) vehicle = part.vehicle;
+      if (!date && part.date) date = part.date;
+      (part.jobs || []).forEach((job) => jobs.push(job));
+    });
+    return { vehicle, date, jobs };
+  }
+
   return {
     parseCivilDate,
     addDays,
@@ -232,6 +465,17 @@
     ticketId,
     groupByPayWeek,
     configProblem,
-    isConfigured
+    isConfigured,
+    SITE_URL,
+    LOW_CONFIDENCE,
+    parseLaborHours,
+    readAuthCallback,
+    needsPasswordSetup,
+    readInviteCode,
+    createInviteCode,
+    inviteLink,
+    parseWorkOrderText,
+    mergeWorkOrders,
+    friendlyJobName
   };
 });
