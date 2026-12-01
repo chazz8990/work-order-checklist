@@ -433,6 +433,19 @@
     return { vehicle, date, jobs };
   }
 
+  function ocrImageSize(width, height, maxEdge) {
+    const edge = Math.max(Number(width) || 0, Number(height) || 0);
+    const limit = Number(maxEdge) || 0;
+    if (!edge || !limit || edge <= limit) {
+      return { width: Math.max(1, Math.round(width) || 1), height: Math.max(1, Math.round(height) || 1) };
+    }
+    const scale = limit / edge;
+    return {
+      width: Math.max(1, Math.round(width * scale)),
+      height: Math.max(1, Math.round(height * scale))
+    };
+  }
+
   function mergeWorkOrders(parts) {
     let vehicle = "";
     let date = null;
@@ -476,6 +489,7 @@
     inviteLink,
     parseWorkOrderText,
     mergeWorkOrders,
+    ocrImageSize,
     friendlyJobName
   };
 });

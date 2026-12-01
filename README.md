@@ -119,7 +119,7 @@ Tapping the job name toggles it. The hours button, **Edit name**, and **Delete**
 
 ## Add from photo
 
-On **Add ticket**, choose one or more photos of the paper work order. The pictures are read in the browser with Tesseract.js and then discarded. They are not uploaded, not saved in Supabase, and not written to localStorage. A 9-digit article number is labor: the first two digits are the hours (03 is 0.3, 18 is 1.8). Numbers that start with 00 are skipped. The form fills in so you can correct a misread before saving. A line marked **Check this line** had a low-confidence number.
+On **Add ticket**, use **Add photos**. The picker offers the photo library, the camera, and files. Large or HEIC pictures are drawn onto a canvas in the browser and scaled down before reading. The pictures are then discarded. They are not uploaded, not saved in Supabase, and not written to localStorage. A 9-digit article number is labor: the first two digits are the hours (03 is 0.3, 18 is 1.8). Numbers that start with 00 are skipped. The form fills in so you can correct a misread before saving. A line marked **Check this line** had a low-confidence number.
 
 ## Passwords
 
