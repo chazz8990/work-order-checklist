@@ -1072,21 +1072,6 @@
     return amount ? fluid.name + ": " + amount : fluid.name;
   }
 
-  function fluidPreview(fluids) {
-    const clean = cleanFluids(fluids);
-    if (!clean.length) return "Fluids · none";
-    const bits = clean.map((fluid) => {
-      const viscosity = String(fluid.name).match(/\d{1,2}\s*W\s*-?\s*\d{2,3}/i);
-      let label = fluid.name;
-      if (viscosity) {
-        label = viscosity[0].toUpperCase().replace(/\s+/g, "").replace(/W-?/i, "W-");
-      }
-      const amount = [fluid.qty, fluid.unit].filter(Boolean).join(" ");
-      return amount ? label + " " + amount : label;
-    });
-    return "Fluids · " + bits.join(", ");
-  }
-
   function mergeParsedFluids(existing, parsed) {
     const jobs = existing || [];
     const used = new Set();
@@ -1306,7 +1291,6 @@
     parseFluidAmount,
     cleanFluids,
     formatFluid,
-    fluidPreview,
     mergeParsedFluids,
     isFluidService,
     parseVehicleDetails,

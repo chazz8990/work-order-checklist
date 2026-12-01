@@ -169,10 +169,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261201x/);
-assert.match(index, /logic\.js\?v=20261201x/);
-assert.match(index, /app\.js\?v=20261201x/);
-assert.match(index, /styles\.css\?v=20261201x/);
+assert.match(index, /config\.js\?v=20261201y/);
+assert.match(index, /logic\.js\?v=20261201y/);
+assert.match(index, /app\.js\?v=20261201y/);
+assert.match(index, /styles\.css\?v=20261201y/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
 assert.match(app, /Already have an account\? Log in/);
@@ -386,9 +386,6 @@ assert.strictEqual(logic.isFluidService("Brake fluid exchange"), true);
 assert.strictEqual(logic.isFluidService("Power steering flush"), true);
 assert.strictEqual(logic.isFluidService("Spark plugs"), false);
 assert.strictEqual(logic.isFluidService("Tires"), false);
-assert.strictEqual(logic.fluidPreview([]), "Fluids · none");
-assert.strictEqual(logic.fluidPreview(null), "Fluids · none");
-assert.strictEqual(logic.fluidPreview([{ name: "0W-20 synthetic", qty: "5", unit: "qt" }]), "Fluids · 0W-20 5 qt");
 const existingJobs = [
   { id: "oil", name: "Oil change", tenths: 3, fluids: null },
   { id: "plugs", name: "Spark plugs", tenths: 18, fluids: [] },
@@ -418,6 +415,8 @@ assert.deepStrictEqual(fluidUpdates[1].fluids, [
 const alreadyFilled = existingJobs.map((job) => job.id === "oil" ? { id: job.id, name: job.name, tenths: job.tenths, fluids: fluidUpdates[0].fluids } : job);
 assert.strictEqual(logic.mergeParsedFluids(alreadyFilled, [{ name: "Oil change", tenths: 3, fluids: fluidUpdates[0].fluids }]).length, 0);
 assert.match(app, /fluids-chevron/);
+assert.match(app, /class: "fluids-label", text: "Fluids"/);
+assert.doesNotMatch(app, /fluidPreview/);
 assert.match(app, /Add the photo again/);
 assert.match(app, /addRow\(job\.fluids\)/);
 const crosstrekDetails = [
