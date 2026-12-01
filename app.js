@@ -148,6 +148,7 @@
       name: job.name,
       tenths: Logic.toTenths(job.hours),
       checked: Boolean(job.checked),
+      checkedAt: job.checked_at || null,
       position: Number(job.position)
     })).sort((a, b) => a.position - b.position);
     return {
@@ -190,15 +191,18 @@
       async listTickets() {
         const { data, error } = await client
           .from("tickets")
-          .select("id, ticket_date, vehicle, ticket_jobs (id, position, name, hours, checked)")
+          .select("id, ticket_date, vehicle, ticket_jobs (id, position, name, hours, checked, checked_at)")
           .order("ticket_date", { ascending: false });
         if (error) throw asError(error);
         return (data || []).map(normalizeTicket);
       },
-      async setJobChecked(jobId, checked) {
+      async setJobChecked(jobId, checked, checkedAt) {
         const { data, error } = await client
           .from("ticket_jobs")
-          .update({ checked: Boolean(checked) })
+          .update({
+            checked: Boolean(checked),
+            checked_at: checked ? (checkedAt || new Date().toISOString()) : null
+          })
           .eq("id", jobId)
           .select("id");
         if (error) throw asError(error);
@@ -207,7 +211,10 @@
       async setAllChecked(ticketId, checked) {
         const { error } = await client
           .from("ticket_jobs")
-          .update({ checked: Boolean(checked) })
+          .update({
+            checked: Boolean(checked),
+            checked_at: checked ? new Date().toISOString() : null
+          })
           .eq("ticket_id", ticketId);
         if (error) throw asError(error);
       },
@@ -600,53 +607,70 @@
   }
 
   function historyBlocks() {
-    const weeks = Logic.groupByPayWeek(state.tickets);
     const blocks = [
       el("div", { class: "page-head" }, [
         el("h1", { text: "Tickets" }),
         el("p", {
           class: "lede",
-          text: "Newest week first. Weeks are labeled Monday–Saturday. A ticket dated Sunday counts in the week that starts that Sunday."
+          text: "Done hours count in the week the job was checked. A car that is not finished stays under Open tickets."
         })
       ])
     ];
-    if (weeks.length === 0) {
+    if (!state.tickets.length) {
       blocks.push(el("p", { text: "No tickets yet." }));
       blocks.push(el("a", { class: "button-primary", href: "#new", text: "Add ticket" }));
       return blocks;
     }
-    const newest = weeks[0];
+    const open = Logic.openTickets(state.tickets);
     blocks.push(el("div", { class: "week-spotlight" }, [
-      el("p", { class: "spotlight-label", text: newest.label }),
-      el("p", { class: "spotlight-hours", text: Logic.formatHours(newest.totalTenths) + " hrs" })
+      el("p", { class: "spotlight-label", text: "Open" }),
+      el("p", { class: "spotlight-hours", text: Logic.formatHours(Logic.openTenths(state.tickets)) + " hrs" })
     ]));
-    for (const week of weeks) {
+    if (open.length) {
+      const section = el("section", { class: "week" }, [
+        el("header", { class: "week-head" }, [
+          el("h2", { text: "Open tickets" })
+        ])
+      ]);
+      open.forEach((ticket) => {
+        const left = ticket.jobs.reduce((sum, job) => sum + (job.checked ? 0 : Logic.jobTenths(job)), 0);
+        section.append(el("a", {
+          class: "ticket-link",
+          href: "#" + ticket.id,
+          "data-ticket-id": ticket.id
+        }, [
+          el("span", { class: "vehicle", text: ticket.vehicle }),
+          el("span", {
+            class: "meta",
+            text: Logic.formatShortDate(ticket.date) + " · " + Logic.progressLabel(ticket)
+          }),
+          el("span", { class: "hrs", text: Logic.formatHours(left) + " open" })
+        ]));
+      });
+      blocks.push(section);
+    }
+    const doneWeeks = Logic.groupDoneByPayWeek(state.tickets);
+    for (const week of doneWeeks) {
       const section = el("section", { class: "week" }, [
         el("header", { class: "week-head" }, [
           el("h2", { text: week.label }),
-          el("p", { class: "week-total", text: "Week " + Logic.formatHours(week.totalTenths) + " hrs" })
+          el("p", { class: "week-total", text: "Done this week " + Logic.formatHours(week.totalTenths) + " hrs" })
         ])
       ]);
-      for (const day of week.days) {
-        section.append(el("div", { class: "day-head" }, [
-          el("h3", { text: day.label }),
-          el("p", { class: "day-total", text: "Day " + Logic.formatHours(day.totalTenths) + " hrs" })
+      week.tickets.forEach((entry) => {
+        section.append(el("a", {
+          class: "ticket-link",
+          href: "#" + entry.ticket.id,
+          "data-ticket-id": entry.ticket.id
+        }, [
+          el("span", { class: "vehicle", text: entry.ticket.vehicle }),
+          el("span", {
+            class: "meta",
+            text: Logic.formatShortDate(entry.ticket.date) + " · " + Logic.formatHours(entry.weekTenths) + " hrs this week"
+          }),
+          el("span", { class: "hrs", text: Logic.formatHours(entry.weekTenths) + " hrs" })
         ]));
-        for (const ticket of day.tickets) {
-          section.append(el("a", {
-            class: "ticket-link",
-            href: "#" + ticket.id,
-            "data-ticket-id": ticket.id
-          }, [
-            el("span", { class: "vehicle", text: ticket.vehicle }),
-            el("span", {
-              class: "meta",
-              text: Logic.formatShortDate(ticket.date) + " · " + Logic.progressLabel(ticket)
-            }),
-            el("span", { class: "hrs", text: Logic.formatHours(Logic.ticketTenths(ticket)) + " hrs" })
-          ]));
-        }
-      }
+      });
       blocks.push(section);
     }
     return blocks;
@@ -699,18 +723,21 @@
     const seq = (inflight.get(job.id) || 0) + 1;
     inflight.set(job.id, seq);
     noteLocalEdit();
+    const previousAt = job.checkedAt || null;
     job.checked = next;
+    job.checkedAt = next ? new Date().toISOString() : null;
     row.classList.toggle("is-checked", next);
     paintTotals(ticket);
     setStatus("Saving…");
     try {
-      await state.api.setJobChecked(job.id, next);
+      await state.api.setJobChecked(job.id, next, job.checkedAt);
       if (inflight.get(job.id) !== seq) return;
       setStatus("Saved");
       setError("");
     } catch (error) {
       if (inflight.get(job.id) !== seq) return;
       job.checked = !next;
+      job.checkedAt = previousAt;
       paintTicket(ticket);
       setStatus("");
       setError(error.message || "Could not save the check.");
@@ -722,10 +749,13 @@
   async function uncheckAll(ticket) {
     if (state.saving) return;
     if (ticket.jobs.every((job) => !job.checked)) return;
-    const previous = ticket.jobs.map((job) => job.checked);
+    const previous = ticket.jobs.map((job) => ({ checked: job.checked, checkedAt: job.checkedAt || null }));
     state.saving = true;
     noteLocalEdit();
-    for (const job of ticket.jobs) job.checked = false;
+    for (const job of ticket.jobs) {
+      job.checked = false;
+      job.checkedAt = null;
+    }
     paintTicket(ticket);
     setStatus("Saving…");
     try {
@@ -734,7 +764,8 @@
       setError("");
     } catch (error) {
       ticket.jobs.forEach((job, index) => {
-        job.checked = previous[index];
+        job.checked = previous[index].checked;
+        job.checkedAt = previous[index].checkedAt;
       });
       paintTicket(ticket);
       setStatus("");

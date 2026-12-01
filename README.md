@@ -54,9 +54,9 @@ The add form builds this id the same way. Labor hours are stored to one decimal 
 
 ## Pay weeks
 
-History groups tickets by pay week. A pay week runs Sunday through Saturday. Saturday is the last day in the week, and the next week starts Sunday. He does not work Sundays, so each week is labeled by its Monday–Saturday dates. A ticket dated Sunday still belongs to the week that starts that Sunday.
+History credits finished hours to the pay week when the job was checked. A pay week runs Sunday through Saturday in America/Chicago. Saturday is the last day in the week, and the next week starts Sunday. He does not work Sundays, so each week is labeled by its Monday–Saturday dates. A job checked on Sunday counts in the week that starts that Sunday. Hours that are not checked stay in the Open total at the top until the ticket is fully done.
 
-The seed date `2026-12-01` is a Tuesday, so it shows as **Week of Nov 30 – Dec 5, 2026**.
+A job checked on Tuesday `2026-12-01` shows under **Week of Nov 30 – Dec 5, 2026**.
 
 | Ticket date | Week label |
 | --- | --- |
@@ -174,7 +174,9 @@ Sign out on a shared computer when the list is done. After the invites migration
 node logic.test.js
 ```
 
-GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201e`. After each change to those files, bump that value in `index.html` (for example `?v=20261201f`) so a phone loads the new copy.
+GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201f`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
+
+Done hours on the history page count in the Sunday–Saturday week when the job was checked, in America/Chicago. Unfinished tickets stay under Open tickets. Before using that, run `supabase/migrations/20261201190000_checked_at.sql` in the SQL editor. It adds `checked_at` if the column is missing and fills it for jobs that are already checked.
 
 Serve the folder and open the site over http (a `file://` page cannot load the sign-in library):
 

@@ -29,6 +29,7 @@ create table if not exists public.ticket_jobs (
   name text not null,
   hours numeric(4, 1) not null,
   checked boolean not null default false,
+  checked_at timestamptz,
   constraint ticket_jobs_name_len check (char_length(btrim(name)) between 1 and 160),
   constraint ticket_jobs_hours_range check (
     hours >= 0 and hours <= 99.9 and hours = round(hours, 1)

@@ -159,10 +159,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261201e/);
-assert.match(index, /logic\.js\?v=20261201e/);
-assert.match(index, /app\.js\?v=20261201e/);
-assert.match(index, /styles\.css\?v=20261201e/);
+assert.match(index, /config\.js\?v=20261201f/);
+assert.match(index, /logic\.js\?v=20261201f/);
+assert.match(index, /app\.js\?v=20261201f/);
+assert.match(index, /styles\.css\?v=20261201f/);
 assert.match(app, /photoInput\.click\(\)/);
 assert.doesNotMatch(fs.readFileSync(path.join(root, "styles.css"), "utf8"), /clip:\s*rect/);
 
@@ -289,5 +289,44 @@ assert.match(migration, /created_by = auth\.uid\(\)/);
 assert.match(migration, /Invite has already been used/);
 assert.match(migration, /Invite has expired/);
 assert.match(migration, /Sign up requires an invite/);
+
+const saturdayNight = "2026-12-06T05:00:00.000Z";
+const sundayMorning = "2026-12-06T06:30:00.000Z";
+assert.strictEqual(logic.payWeekForInstant(saturdayNight).date, "2026-12-05");
+assert.strictEqual(logic.payWeekForInstant(saturdayNight).label, "Week of Nov 30 \u2013 Dec 5, 2026");
+assert.strictEqual(logic.payWeekForInstant(sundayMorning).date, "2026-12-06");
+assert.strictEqual(logic.payWeekForInstant(sundayMorning).label, "Week of Dec 7 \u2013 12, 2026");
+const saturdaySummer = "2026-07-12T03:30:00.000Z";
+const sundaySummer = "2026-07-12T05:30:00.000Z";
+assert.strictEqual(logic.payWeekForInstant(saturdaySummer).date, "2026-07-11");
+assert.strictEqual(logic.payWeekForInstant(sundaySummer).date, "2026-07-12");
+assert.notStrictEqual(logic.payWeekForInstant(saturdaySummer).sunday, logic.payWeekForInstant(sundaySummer).sunday);
+
+const carried = {
+  id: "carry",
+  date: "2026-12-05",
+  vehicle: "2025 Subaru Crosstrek Wilderness",
+  jobs: [
+    { name: "Oil change", tenths: 3, checked: true, checkedAt: saturdayNight },
+    { name: "Spark plugs", tenths: 18, checked: true, checkedAt: sundayMorning },
+    { name: "Coolant flush", tenths: 8, checked: false, checkedAt: null }
+  ]
+};
+const doneWeeks = logic.groupDoneByPayWeek([carried]);
+assert.strictEqual(doneWeeks[0].label, "Week of Dec 7 \u2013 12, 2026");
+assert.strictEqual(doneWeeks[0].totalTenths, 18);
+assert.strictEqual(doneWeeks[0].tickets[0].weekTenths, 18);
+assert.strictEqual(doneWeeks[1].label, "Week of Nov 30 \u2013 Dec 5, 2026");
+assert.strictEqual(doneWeeks[1].totalTenths, 3);
+assert.strictEqual(logic.openTenths([carried]), 8);
+assert.strictEqual(logic.openTickets([carried]).length, 1);
+carried.jobs[2].checked = true;
+carried.jobs[2].checkedAt = sundayMorning;
+assert.strictEqual(logic.openTickets([carried]).length, 0);
+assert.strictEqual(logic.openTenths([carried]), 0);
+
+const migrationChecked = fs.readFileSync(path.join(root, "supabase/migrations/20261201190000_checked_at.sql"), "utf8");
+assert.match(migrationChecked, /add column if not exists checked_at timestamptz/);
+assert.match(migrationChecked, /where checked = true/);
 
 console.log("All logic tests passed");
