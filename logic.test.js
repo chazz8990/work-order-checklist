@@ -169,10 +169,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261201y/);
-assert.match(index, /logic\.js\?v=20261201y/);
-assert.match(index, /app\.js\?v=20261201y/);
-assert.match(index, /styles\.css\?v=20261201y/);
+assert.match(index, /config\.js\?v=20261201z/);
+assert.match(index, /logic\.js\?v=20261201z/);
+assert.match(index, /app\.js\?v=20261201z/);
+assert.match(index, /styles\.css\?v=20261201z/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
 assert.match(app, /Already have an account\? Log in/);
