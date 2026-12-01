@@ -692,6 +692,15 @@
     return /\bCVI\b/.test(upper) || /VEHICLE\s+INSPECTION/.test(upper);
   }
 
+  function isCarCareHeader(header) {
+    return /CAR\s+CARE\s+PACKAGE/i.test(header || "");
+  }
+
+  function isRotationNote(line) {
+    const text = String(line || "").trim();
+    return /\bROTAT/i.test(text) && !/^TIRE\s+ROTATION\b/i.test(text);
+  }
+
   function isSymptomSheet(line) {
     return /symptoms?\s+sheet/i.test(line);
   }
@@ -724,6 +733,7 @@
   function nameFromHeader(header, flushLines, laborLine, article, rules) {
     const ruled = applyJobNameRule(rules, header, article);
     if (ruled) return { name: ruled, confident: true };
+    if (isCarCareHeader(header)) return { name: "Car care package", confident: true };
     if (isVehicleInspectionHeader(header)) return { name: "Vehicle inspection", confident: true };
     const upper = String(header || "").toUpperCase();
     if (/ALIGN/.test(upper)) {
@@ -1308,6 +1318,10 @@
         return;
       }
       if (isSymptomSheet(line)) {
+        partLines.push(line);
+        return;
+      }
+      if (!note && headerLocked && isCarCareHeader(heading) && isRotationNote(line)) {
         partLines.push(line);
         return;
       }
