@@ -766,14 +766,14 @@
     }
     const waiting = Logic.waitingTickets(state.tickets);
     blocks.push(el("div", { class: "week-spotlight week-spotlight-wait" }, [
-      el("p", { class: "spotlight-label", text: "Waiting" }),
+      el("p", { class: "spotlight-label", text: "Waiting for pickup" }),
       el("p", { class: "spotlight-hours", text: Logic.formatHours(Logic.waitingTenths(state.tickets)) + " hrs" })
     ]));
     if (waiting.length) {
       const section = el("section", { class: "week" }, [
         el("header", { class: "week-head" }, [
           el("h2", { text: "Waiting for pickup" }),
-          el("p", { class: "week-total", text: Logic.formatHours(Logic.waitingTenths(state.tickets)) + " hrs waiting" })
+          el("p", { class: "week-total", text: Logic.formatHours(Logic.waitingTenths(state.tickets)) + " hrs waiting for pickup" })
         ])
       ]);
       waiting.forEach((ticket) => section.append(historyTicketLink(ticket)));
