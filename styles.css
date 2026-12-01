@@ -434,15 +434,29 @@ html[data-screen="rows"] .pane .ticket-summary {
 
 .job:active { transform: scale(0.995); }
 
-.job.is-dragging,
-.edit-job.is-dragging {
+.job.is-lifted,
+.edit-job.is-lifted {
   position: relative;
-  z-index: 3;
-  opacity: 0.92;
-  box-shadow: 0 8px 18px rgba(16, 32, 51, 0.2);
+  z-index: 6;
+  box-shadow: 0 14px 28px rgba(16, 32, 51, 0.28);
 }
 
-.job.is-dragging:active { transform: none; }
+.job.is-lifted:active,
+.edit-job.is-lifted:active { transform: none; }
+
+.is-sorting > .job,
+.is-sorting > .edit-job {
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-sorting > .job,
+  .is-sorting > .edit-job,
+  .job.is-lifted,
+  .edit-job.is-lifted {
+    transition: none;
+  }
+}
 
 .job > .drag-handle,
 .edit-job > .drag-handle {

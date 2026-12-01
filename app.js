@@ -1682,79 +1682,173 @@
       const row = handle.closest(selector);
       if (!row || state.saving) return;
       event.preventDefault();
+      event.stopPropagation();
       const pointerId = event.pointerId;
-      try { handle.setPointerCapture(pointerId); } catch (error) { /* older browsers */ }
+      try { handle.setPointerCapture(pointerId); } catch (error) { /* pointer capture is optional */ }
+      const rows = [...list.querySelectorAll(selector)];
+      const origin = rows.indexOf(row);
+      if (origin < 0 || rows.length < 2) return;
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const boxes = rows.map((item) => item.getBoundingClientRect());
+      const gap = boxes.length > 1 ? Math.max(0, boxes[1].top - (boxes[0].top + boxes[0].height)) : 0;
       const startY = event.clientY;
+      const pane = list.closest(".pane");
+      const scrollNode = pane && pane.scrollHeight > pane.clientHeight + 4 ? pane : null;
+      const startScroll = scrollNode ? scrollNode.scrollTop : window.scrollY;
       let pointerY = startY;
-      let dragging = false;
-      let origin = [...list.querySelectorAll(selector)].indexOf(row);
-      let raf = 0;
-      const started = Date.now();
+      let slot = origin;
+      let active = false;
+      let closed = false;
+      let frame = 0;
 
-      function itemRows() {
-        return [...list.querySelectorAll(selector)];
+      function scrollNow() {
+        return scrollNode ? scrollNode.scrollTop : window.scrollY;
       }
 
-      function place(y) {
-        const items = itemRows().filter((item) => item !== row);
-        let placed = false;
-        for (const other of items) {
-          const box = other.getBoundingClientRect();
-          if (y < box.top + box.height / 2) {
-            if (other.previousElementSibling !== row) list.insertBefore(row, other);
-            placed = true;
-            break;
+      function order() {
+        const next = rows.map((_, index) => index);
+        next.splice(origin, 1);
+        next.splice(slot, 0, origin);
+        return next;
+      }
+
+      function paint() {
+        const scrollDelta = scrollNow() - startScroll;
+        const raise = reduced ? 0 : -6;
+        let shift = (pointerY - startY) + scrollDelta + raise;
+        const layoutTop = boxes[origin].top - scrollDelta;
+        const visualTop = layoutTop + shift;
+        const minTop = 8;
+        const maxTop = window.innerHeight - boxes[origin].height - 8;
+        if (visualTop < minTop) shift += minTop - visualTop;
+        else if (visualTop > maxTop) shift -= visualTop - maxTop;
+        const mid = layoutTop + shift + boxes[origin].height / 2;
+        let nextSlot = 0;
+        rows.forEach((_, index) => {
+          if (index === origin) return;
+          const center = boxes[index].top - scrollDelta + boxes[index].height / 2;
+          if (mid > center) nextSlot += 1;
+        });
+        slot = nextSlot;
+        const sequence = order();
+        const tops = new Map();
+        let y = boxes[0].top;
+        sequence.forEach((index) => {
+          tops.set(index, y);
+          y += boxes[index].height + gap;
+        });
+        rows.forEach((item, index) => {
+          if (item === row) {
+            const lift = reduced ? "" : " scale(1.03)";
+            item.style.transform = "translate3d(0," + shift + "px,0)" + lift;
+            return;
           }
+          const delta = tops.get(index) - boxes[index].top;
+          item.style.transform = delta ? "translate3d(0," + delta + "px,0)" : "";
+        });
+      }
+
+      function tick() {
+        if (!active || closed) return;
+        const edge = 64;
+        let velocity = 0;
+        if (pointerY < edge) velocity = -Math.max(4, Math.round((edge - pointerY) / 4));
+        else if (pointerY > window.innerHeight - edge) velocity = Math.max(4, Math.round((pointerY - (window.innerHeight - edge)) / 4));
+        if (velocity) {
+          if (scrollNode) scrollNode.scrollTop += velocity;
+          else window.scrollBy(0, velocity);
         }
-        if (!placed && list.lastElementChild !== row) list.append(row);
+        paint();
+        frame = requestAnimationFrame(tick);
       }
 
       function begin() {
-        if (dragging) return;
-        dragging = true;
-        row.classList.add("is-dragging");
-        raf = requestAnimationFrame(scrollTick);
-      }
-
-      function scrollTick() {
-        if (!dragging) return;
-        const edge = 72;
-        let delta = 0;
-        if (pointerY < edge) delta = -Math.max(6, Math.round((edge - pointerY) / 5));
-        else if (pointerY > window.innerHeight - edge) delta = Math.max(6, Math.round((pointerY - (window.innerHeight - edge)) / 5));
-        if (delta) {
-          const pane = list.closest(".pane");
-          if (pane && pane.scrollHeight > pane.clientHeight + 4) pane.scrollTop += delta;
-          else window.scrollBy(0, delta);
-          place(pointerY);
+        if (active || closed) return;
+        active = true;
+        list.classList.add("is-sorting");
+        row.classList.add("is-lifted");
+        if (!reduced && navigator.vibrate) {
+          try { navigator.vibrate(12); } catch (error) { /* haptics are optional */ }
         }
-        raf = requestAnimationFrame(scrollTick);
+        rows.forEach((item) => {
+          if (item === row || reduced) item.style.transition = "none";
+          else item.style.transition = "transform 180ms ease";
+        });
+        frame = requestAnimationFrame(tick);
       }
 
-      const hold = setTimeout(begin, 160);
+      const hold = setTimeout(begin, 180);
 
       function onMove(ev) {
-        if (ev.pointerId !== pointerId) return;
+        if (closed || ev.pointerId !== pointerId) return;
         pointerY = ev.clientY;
-        if (!dragging && (Math.abs(pointerY - startY) >= 8 || Date.now() - started >= 160)) begin();
-        if (dragging) place(pointerY);
+        if (!active && Math.abs(pointerY - startY) >= 10) begin();
+        if (active) paint();
+      }
+
+      function clearMotion() {
+        list.classList.remove("is-sorting");
+        row.classList.remove("is-lifted");
+        rows.forEach((item) => {
+          item.style.transform = "";
+          item.style.transition = "";
+        });
+      }
+
+      function detach() {
+        clearTimeout(hold);
+        cancelAnimationFrame(frame);
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", finish);
+        window.removeEventListener("pointercancel", cancel);
+      }
+
+      function settle() {
+        const first = row.getBoundingClientRect();
+        clearMotion();
+        const sequence = order();
+        sequence.forEach((index) => list.append(rows[index]));
+        if (slot === origin) return;
+        const last = row.getBoundingClientRect();
+        const dy = first.top - last.top;
+        if (reduced || Math.abs(dy) < 1) {
+          if (typeof onDrop === "function") onDrop();
+          return;
+        }
+        row.style.transition = "none";
+        row.style.transform = "translate3d(0," + dy + "px,0) scale(1.03)";
+        row.getBoundingClientRect();
+        row.style.transition = "transform 180ms ease";
+        row.style.transform = "";
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          row.style.transition = "";
+          if (typeof onDrop === "function") onDrop();
+        };
+        row.addEventListener("transitionend", done, { once: true });
+        setTimeout(done, 240);
       }
 
       function finish(ev) {
-        if (ev && ev.pointerId !== pointerId) return;
-        clearTimeout(hold);
-        cancelAnimationFrame(raf);
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", finish);
-        window.removeEventListener("pointercancel", finish);
-        row.classList.remove("is-dragging");
-        const next = itemRows().indexOf(row);
-        if (dragging && next !== origin && typeof onDrop === "function") onDrop();
+        if (closed || (ev && ev.pointerId !== pointerId)) return;
+        closed = true;
+        detach();
+        if (!active) return;
+        settle();
+      }
+
+      function cancel(ev) {
+        if (closed || (ev && ev.pointerId !== pointerId)) return;
+        closed = true;
+        detach();
+        clearMotion();
       }
 
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", finish);
-      window.addEventListener("pointercancel", finish);
+      window.addEventListener("pointercancel", cancel);
     });
   }
 
