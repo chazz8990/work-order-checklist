@@ -193,29 +193,94 @@
     return { date: day, sunday, label: formatPayWeekLabel(sunday) };
   }
 
+  function creditOf(ticket) {
+    if (ticket && ticket.rtiAt) {
+      const week = payWeekForInstant(ticket.rtiAt);
+      if (!week) return null;
+      return { kind: "rti", at: ticket.rtiAt, week };
+    }
+    if (ticket && ticket.completedAt) {
+      const week = payWeekForInstant(ticket.completedAt);
+      if (!week) return null;
+      return { kind: "completed", at: ticket.completedAt, week };
+    }
+    return null;
+  }
+
+  function ticketList(ticket) {
+    if (ticket && ticket.rtiAt) return "rti";
+    if (ticket && ticket.completedAt) return "completed";
+    if (ticket && ticket.pausedAt) return "waiting";
+    return "open";
+  }
+
+  function statusLabel(ticket) {
+    const list = ticketList(ticket);
+    if (list === "rti") return "RTI";
+    if (list === "completed") return "Completed";
+    if (list === "waiting") return "Waiting for pickup";
+    return "Open";
+  }
+
   function isTicketOpen(ticket) {
-    return !ticket.completedAt;
+    return ticketList(ticket) === "open";
   }
 
-  function openTenths(tickets) {
-    return (tickets || []).reduce((sum, ticket) => {
-      if (!isTicketOpen(ticket)) return sum;
-      return sum + ticketTenths(ticket);
-    }, 0);
-  }
-
-  function openTickets(tickets) {
-    return (tickets || []).filter(isTicketOpen).slice().sort((a, b) => {
+  function ticketsIn(tickets, list) {
+    return (tickets || []).filter((ticket) => ticketList(ticket) === list).slice().sort((a, b) => {
       return b.date.localeCompare(a.date) || a.vehicle.localeCompare(b.vehicle);
     });
   }
 
-  function groupCompletedByPayWeek(tickets) {
+  function tenthsIn(tickets, list) {
+    return ticketsIn(tickets, list).reduce((sum, ticket) => sum + ticketTenths(ticket), 0);
+  }
+
+  function openTenths(tickets) {
+    return tenthsIn(tickets, "open");
+  }
+
+  function openTickets(tickets) {
+    return ticketsIn(tickets, "open");
+  }
+
+  function waitingTickets(tickets) {
+    return ticketsIn(tickets, "waiting");
+  }
+
+  function waitingTenths(tickets) {
+    return tenthsIn(tickets, "waiting");
+  }
+
+  function paidWeeks(tickets) {
     const bySunday = new Map();
     (tickets || []).forEach((ticket) => {
-      if (!ticket.completedAt) return;
-      const week = payWeekForInstant(ticket.completedAt);
-      if (!week) return;
+      const credit = creditOf(ticket);
+      if (!credit) return;
+      if (!bySunday.has(credit.week.sunday)) {
+        bySunday.set(credit.week.sunday, {
+          sunday: credit.week.sunday,
+          label: credit.week.label,
+          completedTenths: 0,
+          rtiTenths: 0,
+          paidTenths: 0
+        });
+      }
+      const row = bySunday.get(credit.week.sunday);
+      const tenths = ticketTenths(ticket);
+      row.paidTenths += tenths;
+      if (credit.kind === "rti") row.rtiTenths += tenths;
+      else row.completedTenths += tenths;
+    });
+    return [...bySunday.values()].sort((a, b) => b.sunday.localeCompare(a.sunday));
+  }
+
+  function groupCreditedByPayWeek(tickets, kind) {
+    const bySunday = new Map();
+    (tickets || []).forEach((ticket) => {
+      const credit = creditOf(ticket);
+      if (!credit || credit.kind !== kind) return;
+      const week = credit.week;
       if (!bySunday.has(week.sunday)) {
         bySunday.set(week.sunday, {
           sunday: week.sunday,
@@ -234,6 +299,14 @@
     });
     weeks.sort((a, b) => b.sunday.localeCompare(a.sunday));
     return weeks;
+  }
+
+  function groupCompletedByPayWeek(tickets) {
+    return groupCreditedByPayWeek(tickets, "completed");
+  }
+
+  function groupRtiByPayWeek(tickets) {
+    return groupCreditedByPayWeek(tickets, "rti");
   }
 
   function groupByPayWeek(tickets) {
@@ -687,7 +760,14 @@
     isTicketOpen,
     openTenths,
     openTickets,
+    waitingTickets,
+    waitingTenths,
+    creditOf,
+    ticketList,
+    statusLabel,
+    paidWeeks,
     groupCompletedByPayWeek,
+    groupRtiByPayWeek,
     configProblem,
     isConfigured,
     SITE_URL,
