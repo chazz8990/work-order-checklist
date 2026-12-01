@@ -1,0 +1,17 @@
+[
+  {
+    "id": "2026-12-01-2025-subaru-crosstrek-wilderness",
+    "date": "2026-12-01",
+    "vehicle": "2025 Subaru Crosstrek Wilderness",
+    "jobs": [
+      { "name": "Oil change", "hours": 0.3 },
+      { "name": "Spark plugs", "hours": 1.8 },
+      { "name": "Coolant flush", "hours": 0.8 },
+      { "name": "CVT fluid exchange", "hours": 0.8 },
+      { "name": "Front diff service", "hours": 0.7 },
+      { "name": "Rear diff service", "hours": 0.7 },
+      { "name": "Brake fluid exchange", "hours": 0.7 },
+      { "name": "Vehicle inspection", "hours": 0.5 }
+    ]
+  }
+]
