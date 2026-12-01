@@ -56,7 +56,7 @@ The add form builds this id the same way. Labor hours are stored to one decimal 
 
 A ticket's full hours count in the pay week when it is marked complete. A pay week runs Sunday through Saturday in America/Chicago. Saturday is the last day in the week, and the next week starts Sunday. He does not work Sundays, so each week is labeled by its Monday–Saturday dates. A ticket marked complete on Sunday counts in the week that starts that Sunday. Open tickets stay at the top, with their total hours, and do not count in a week until he marks them complete.
 
-A ticket marked complete on Tuesday `2026-12-01` shows under **Week of Nov 30 – Dec 5, 2026**.
+A ticket marked complete on Tuesday `2026-12-01` shows under **Week of Nov 30 – Dec 5, 2026**. On **Add ticket**, **Already completed** records an older finish date. That date is stored as noon in America/Chicago, and the ticket's full hours count in that day's pay week. The date cannot be in the future. The ticket date itself can be in the past. A completed ticket has **Edit completed date** for the same change.
 
 | Completed on | Week label |
 | --- | --- |
@@ -180,7 +180,7 @@ Sign out on a shared computer when the list is done. After the invites migration
 node logic.test.js
 ```
 
-GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201h`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
+GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261201i`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
 
 Week totals use `tickets.completed_at`. Before using that, run `supabase/migrations/20261201200000_ticket_completed_at.sql` in the SQL editor. It adds `completed_at` if the column is missing. Existing tickets stay open until they are marked complete.
 

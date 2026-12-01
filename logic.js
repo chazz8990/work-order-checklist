@@ -46,15 +46,47 @@
     return isoFromUTC(new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.day + days)));
   }
 
-  function chicagoDate(instant) {
+  function chicagoParts(instant) {
     const parts = new Intl.DateTimeFormat("en-US", {
       timeZone: CHICAGO,
+      hourCycle: "h23",
       year: "numeric",
       month: "2-digit",
-      day: "2-digit"
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit"
     }).formatToParts(instant);
     const value = (type) => parts.find((part) => part.type === type).value;
-    return value("year") + "-" + value("month") + "-" + value("day");
+    return {
+      date: value("year") + "-" + value("month") + "-" + value("day"),
+      hour: Number(value("hour")),
+      minute: Number(value("minute"))
+    };
+  }
+
+  function chicagoDate(instant) {
+    return chicagoParts(instant).date;
+  }
+
+  // Noon on a calendar day in America/Chicago, as a UTC instant.
+  // Noon is outside the daylight-saving jump, so the day does not shift.
+  function chicagoNoon(iso) {
+    const parsed = parseCivilDate(iso);
+    if (!parsed) throw new Error("Enter a valid date.");
+    const start = Date.UTC(parsed.year, parsed.month - 1, parsed.day, 16);
+    for (let t = start; t <= start + 4 * 3600 * 1000; t += 60 * 1000) {
+      const instant = new Date(t);
+      const parts = chicagoParts(instant);
+      if (parts.date === iso && parts.hour === 12 && parts.minute === 0) {
+        return instant.toISOString();
+      }
+    }
+    throw new Error("Could not place noon in Chicago.");
+  }
+
+  function isFutureCivilDate(iso, now) {
+    if (!parseCivilDate(iso)) throw new Error("Enter a valid date.");
+    return iso > chicagoDate(now || new Date());
   }
 
   function formatShortDate(iso) {
@@ -634,6 +666,8 @@
     parseCivilDate,
     addDays,
     chicagoDate,
+    chicagoNoon,
+    isFutureCivilDate,
     formatShortDate,
     formatLongDate,
     formatDayHeading,

@@ -230,6 +230,21 @@
         if (error) throw asError(error);
         if (!data || data.length === 0) throw new Error("Could not update the ticket.");
       },
+      async setCompletedOn(ticketId, completedAt) {
+        const { data, error } = await client
+          .from("tickets")
+          .update({ completed_at: completedAt })
+          .eq("id", ticketId)
+          .select("id");
+        if (error) throw asError(error);
+        if (!data || data.length === 0) throw new Error("Could not update the ticket.");
+        const { error: jobError } = await client
+          .from("ticket_jobs")
+          .update({ checked_at: completedAt })
+          .eq("ticket_id", ticketId)
+          .eq("checked", true);
+        if (jobError) throw asError(jobError);
+      },
       async setAllChecked(ticketId, checked) {
         const { error } = await client
           .from("ticket_jobs")
@@ -335,7 +350,8 @@
           id: input.id,
           user_id: userId,
           ticket_date: input.date,
-          vehicle: input.vehicle
+          vehicle: input.vehicle,
+          completed_at: input.completedAt || null
         });
         if (ticketError) throw asError(ticketError);
 
@@ -345,13 +361,14 @@
           position,
           name: job.name,
           hours: Logic.formatHours(job.tenths),
-          checked: false
+          checked: Boolean(input.completedAt),
+          checked_at: input.completedAt || null
         }));
 
         const { data: jobRows, error: jobError } = await client
           .from("ticket_jobs")
           .insert(rows)
-          .select("id, position, name, hours, checked");
+          .select("id, position, name, hours, checked, checked_at");
 
         if (jobError || !jobRows || jobRows.length !== rows.length) {
           await client.from("tickets").delete().eq("id", input.id);
@@ -362,6 +379,7 @@
           id: input.id,
           ticket_date: input.date,
           vehicle: input.vehicle,
+          completed_at: input.completedAt || null,
           ticket_jobs: jobRows
         });
       },
@@ -1183,6 +1201,81 @@
     }
   }
 
+  function completedLine(ticket) {
+    try {
+      const day = Logic.chicagoDate(new Date(ticket.completedAt));
+      return "Complete · " + Logic.formatShortDate(day);
+    } catch (error) {
+      return "Complete";
+    }
+  }
+
+  function completedDateEditor(ticket) {
+    const wrap = el("div", { class: "completed-edit" });
+    const open = el("button", {
+      type: "button",
+      class: "button-small",
+      text: "Edit completed date"
+    });
+    open.addEventListener("click", () => {
+      let current = Logic.chicagoDate(new Date());
+      try {
+        current = Logic.chicagoDate(new Date(ticket.completedAt));
+      } catch (error) {
+        current = Logic.chicagoDate(new Date());
+      }
+      const input = el("input", {
+        type: "date",
+        value: current,
+        max: Logic.chicagoDate(new Date()),
+        "aria-label": "Completed on"
+      });
+      const save = el("button", { type: "button", class: "button-primary", text: "Save date" });
+      const cancel = el("button", { type: "button", class: "button-small", text: "Cancel" });
+      wrap.replaceChildren(el("div", { class: "completed-edit-row" }, [input, save, cancel]));
+      cancel.addEventListener("click", () => render());
+      save.addEventListener("click", async () => {
+        if (state.saving) return;
+        const day = input.value;
+        if (!Logic.parseCivilDate(day)) {
+          setError("Enter the date it was completed.");
+          return;
+        }
+        if (Logic.isFutureCivilDate(day)) {
+          setError("Completed date can't be in the future.");
+          return;
+        }
+        const stamp = Logic.chicagoNoon(day);
+        const previous = ticket.completedAt;
+        const previousChecks = ticket.jobs.map((job) => job.checkedAt || null);
+        state.saving = true;
+        noteLocalEdit();
+        ticket.completedAt = stamp;
+        ticket.jobs.forEach((job) => {
+          if (job.checked) job.checkedAt = stamp;
+        });
+        setStatus("Saving…");
+        try {
+          await state.api.setCompletedOn(ticket.id, stamp);
+          state.saving = false;
+          setStatus("Saved");
+          setError("");
+          render();
+        } catch (error) {
+          ticket.completedAt = previous;
+          ticket.jobs.forEach((job, index) => {
+            job.checkedAt = previousChecks[index];
+          });
+          state.saving = false;
+          setStatus("");
+          setError(error.message || "Could not update the date.");
+        }
+      });
+    });
+    wrap.append(open);
+    return wrap;
+  }
+
   function ticketBlocks(id) {
     const ticket = state.tickets.find((item) => item.id === id);
     if (!ticket) {
@@ -1287,7 +1380,8 @@
       el("p", { class: "ticket-date", text: Logic.formatLongDate(ticket.date) }),
       summary,
       el("p", { class: "progress", "data-progress": "true", text: Logic.progressLabel(ticket) }),
-      ticket.completedAt ? el("p", { class: "progress", text: "Complete" }) : null,
+      ticket.completedAt ? el("p", { class: "progress", text: completedLine(ticket) }) : null,
+      ticket.completedAt ? completedDateEditor(ticket) : null,
       el("p", { class: "ticket-id", text: "#" + ticket.id }),
       ...rows,
       el("div", { class: "ticket-actions" }, [
@@ -1437,6 +1531,38 @@
       required: true,
       value: Logic.chicagoDate(new Date())
     });
+    const alreadyInput = el("input", {
+      id: "already-completed",
+      type: "checkbox"
+    });
+    const completedInput = el("input", {
+      id: "completed-on",
+      type: "date",
+      value: dateInput.value,
+      max: Logic.chicagoDate(new Date())
+    });
+    const completedField = el("label", { class: "field completed-on", hidden: true }, [
+      el("span", { text: "Completed on" }),
+      completedInput
+    ]);
+    let ticketDateSnapshot = dateInput.value;
+    alreadyInput.addEventListener("change", () => {
+      const on = alreadyInput.checked;
+      completedField.hidden = !on;
+      if (on) {
+        completedField.removeAttribute("hidden");
+        if (!completedInput.value) completedInput.value = dateInput.value;
+        completedInput.max = Logic.chicagoDate(new Date());
+      } else {
+        completedField.setAttribute("hidden", "");
+      }
+    });
+    dateInput.addEventListener("change", () => {
+      if (alreadyInput.checked && (!completedInput.value || completedInput.value === ticketDateSnapshot)) {
+        completedInput.value = dateInput.value;
+      }
+      ticketDateSnapshot = dateInput.value;
+    });
     const list = el("div", { class: "job-list" });
     const totalLine = el("p", { class: "form-total", text: "Total 0.0 hrs" });
     const submit = el("button", { class: "button-primary", type: "submit", text: "Save ticket" });
@@ -1523,7 +1649,10 @@
 
     function fillFromPhoto(parsed) {
       if (parsed.vehicle) vehicleInput.value = parsed.vehicle;
-      if (parsed.date) dateInput.value = parsed.date;
+      if (parsed.date) {
+        dateInput.value = parsed.date;
+        dateInput.dispatchEvent(new Event("change"));
+      }
       if (!parsed.jobs.length) {
         setError("No labor lines found in the photo. Add the jobs yourself.");
         updateLive();
@@ -1576,6 +1705,11 @@
       photoBox,
       el("label", { class: "field" }, [el("span", { text: "Vehicle" }), vehicleInput]),
       el("label", { class: "field" }, [el("span", { text: "Date" }), dateInput]),
+      el("label", { class: "check-field" }, [
+        alreadyInput,
+        el("span", { text: "Already completed" })
+      ]),
+      completedField,
       el("fieldset", { class: "jobs-editor" }, [
         el("legend", { text: "Jobs" }),
         list,
@@ -1656,11 +1790,24 @@
         setError("A ticket for this date and vehicle already exists.");
         return;
       }
+      let completedAt = null;
+      if (alreadyInput.checked) {
+        const doneOn = completedInput.value;
+        if (!Logic.parseCivilDate(doneOn)) {
+          setError("Enter the date it was completed.");
+          return;
+        }
+        if (Logic.isFutureCivilDate(doneOn)) {
+          setError("Completed date can't be in the future.");
+          return;
+        }
+        completedAt = Logic.chicagoNoon(doneOn);
+      }
       state.saving = true;
       submit.disabled = true;
       setStatus("Saving…");
       try {
-        const created = await state.api.createTicket({ id, date, vehicle, jobs });
+        const created = await state.api.createTicket({ id, date, vehicle, jobs, completedAt });
         noteLocalEdit();
         state.tickets = [created, ...state.tickets.filter((ticket) => ticket.id !== created.id)];
         state.saving = false;
