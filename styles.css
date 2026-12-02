@@ -1032,6 +1032,14 @@ html.is-reordering body {
   border-color: var(--accent);
 }
 
+.job-list > .job {
+  transition: transform 220ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .job-list > .job { transition: none; }
+}
+
 .job-check {
   display: grid;
   grid-template-columns: auto 1fr;

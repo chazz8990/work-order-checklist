@@ -1547,6 +1547,14 @@
     return fluids.slice(0, 8);
   }
 
+  function checklistOrder(jobs) {
+    return (jobs || []).slice().sort((a, b) => {
+      const checked = Number(Boolean(a && a.checked)) - Number(Boolean(b && b.checked));
+      if (checked) return checked;
+      return (Number(a && a.position) || 0) - (Number(b && b.position) || 0);
+    });
+  }
+
   function dropSlot(centers, origin, mid) {
     let slot = 0;
     const list = centers || [];
@@ -2518,6 +2526,7 @@
     parseVehicleDetails,
     vehicleDetailCrop,
     articleColumnCrop,
+    checklistOrder,
     dropSlot,
     scrollVelocity,
     positionWrites,
