@@ -23,8 +23,8 @@ body {
   line-height: 1.4;
   color: var(--ink);
   background: var(--page);
-  padding-left: env(safe-area-inset-left);
-  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
 button,
@@ -49,7 +49,11 @@ button { cursor: pointer; }
   gap: 0.75rem;
   align-items: center;
   justify-content: space-between;
-  padding: max(0.75rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) 0.75rem max(1.25rem, env(safe-area-inset-left));
+  padding:
+    max(0.75rem, env(safe-area-inset-top, 0px))
+    max(1.25rem, env(safe-area-inset-right, 0px))
+    0.75rem
+    max(1.25rem, env(safe-area-inset-left, 0px));
   background: var(--bar);
   color: #fff;
 }
@@ -67,9 +71,12 @@ button { cursor: pointer; }
 
 .top-actions {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
+  justify-content: flex-end;
+  max-width: 100%;
 }
 
 .top-link,
@@ -102,11 +109,11 @@ button { cursor: pointer; }
 .menu-panel {
   position: fixed;
   z-index: 30;
-  left: max(0.75rem, env(safe-area-inset-left));
-  right: max(0.75rem, env(safe-area-inset-right));
+  left: max(0.75rem, env(safe-area-inset-left, 0px));
+  right: max(0.75rem, env(safe-area-inset-right, 0px));
   top: calc(var(--topbar-height, 5.5rem) + 0.35rem);
   width: auto;
-  max-width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 1.5rem);
+  max-width: none;
   box-sizing: border-box;
   padding: 0.45rem;
   background: #fff;
@@ -328,9 +335,9 @@ button.vehicle-title {
 .page-sheet {
   position: fixed;
   z-index: 35;
-  left: max(0.75rem, env(safe-area-inset-left));
-  right: max(0.75rem, env(safe-area-inset-right));
-  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  left: max(0.75rem, env(safe-area-inset-left, 0px));
+  right: max(0.75rem, env(safe-area-inset-right, 0px));
+  bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
@@ -424,7 +431,7 @@ button.vehicle-title {
   align-items: flex-end;
   justify-content: center;
   padding: 1rem;
-  padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
   background: rgba(16, 32, 51, 0.55);
 }
 
@@ -503,11 +510,19 @@ html[data-screen="rows"] .pane .ticket-summary {
 
 .job:active { transform: scale(0.995); }
 
+html.is-reordering,
+html.is-reordering body {
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
 .job.is-lifted,
 .edit-job.is-lifted {
   position: relative;
   z-index: 6;
   box-shadow: 0 14px 28px rgba(16, 32, 51, 0.28);
+  touch-action: none;
 }
 
 .job.is-lifted:active,
@@ -559,7 +574,7 @@ html[data-screen="rows"] .pane .ticket-summary {
   grid-template-columns: auto 1fr;
   gap: 0.6rem;
   align-items: center;
-  min-height: 40px;
+  min-height: 44px;
   cursor: pointer;
 }
 
@@ -585,7 +600,7 @@ html[data-screen="rows"] .pane .ticket-summary {
   border: 2px solid var(--line);
   border-radius: 8px;
   background: #fff;
-  min-height: 36px;
+  min-height: 44px;
 }
 
 .hours-button,
@@ -623,7 +638,7 @@ html[data-screen="rows"] .pane .ticket-summary {
 
 .fluids-link {
   justify-self: start;
-  min-height: 32px;
+  min-height: 44px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -656,7 +671,7 @@ input.is-uncertain {
   gap: 0.35rem;
   width: fit-content;
   max-width: 100%;
-  min-height: 32px;
+  min-height: 44px;
   margin: 0;
   padding: 0.12rem 0.55rem;
   background: #fff;
@@ -705,7 +720,7 @@ input.is-uncertain {
 .fluids .fluid-name,
 .fluids .fluid-amount,
 .fluids .button-small {
-  min-height: 32px;
+  min-height: 44px;
   padding: 0.22rem 0.4rem;
   font-size: 0.82rem;
   font-weight: 600;
@@ -872,6 +887,7 @@ input.is-uncertain {
 .button-primary {
   border-radius: 10px;
   font-weight: 800;
+  min-height: 44px;
 }
 
 .button-small {
@@ -999,7 +1015,7 @@ input.is-uncertain {
   .add-job-fields { grid-template-columns: 1fr; }
 }
 
-.wrap { padding-bottom: max(3rem, calc(env(safe-area-inset-bottom) + 1.5rem)); }
+.wrap { padding-bottom: max(3rem, calc(env(safe-area-inset-bottom, 0px) + 1.5rem)); }
 
 .wrap-dual {
   width: calc(100% - 1.5rem);

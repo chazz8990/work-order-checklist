@@ -737,7 +737,17 @@
       el("label", { class: "field" }, [el("span", { text: "Email" }), email]),
       el("label", { class: "field" }, [el("span", { text: "Password" }), password]),
       submit,
-      forgot
+      forgot,
+      el("button", {
+        type: "button",
+        class: "text-button auth-switch",
+        text: "Have an invite? Create account",
+        onclick: () => {
+          state.authChoice = "signup";
+          state.inviteStatus = state.inviteCode ? state.inviteStatus : "";
+          render();
+        }
+      })
     ]);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -775,18 +785,6 @@
         setError(error.message || "Could not send the reset link.");
       }
     });
-    if (state.inviteCode && state.authChoice !== "signin") {
-      const toSignUp = el("button", {
-        type: "button",
-        class: "text-button auth-switch",
-        text: "Need an account? Sign up"
-      });
-      toSignUp.addEventListener("click", () => {
-        state.authChoice = "signup";
-        render();
-      });
-      form.append(toSignUp);
-    }
     return shell(form, { narrow: true });
   }
 
@@ -878,6 +876,18 @@
       maxlength: "200"
     });
     const fields = passwordPair("sign-up");
+    const invite = el("input", {
+      id: "sign-up-invite",
+      name: "invite",
+      type: "text",
+      autocomplete: "off",
+      autocapitalize: "none",
+      spellcheck: "false",
+      required: true,
+      maxlength: "500",
+      value: state.inviteCode || "",
+      placeholder: "Paste the invite link or code"
+    });
     const submit = el("button", { class: "button-primary", type: "submit", text: "Create account" });
     const form = el("form", {
       id: "sign-up-form",
@@ -887,6 +897,7 @@
     }, [
       el("h1", { text: "Sign up" }),
       el("p", { class: "lede", text: "This invite creates one account." }),
+      el("label", { class: "field" }, [el("span", { text: "Invite" }), invite]),
       el("label", { class: "field" }, [el("span", { text: "Email" }), email]),
       el("label", { class: "field" }, [el("span", { text: "Password" }), fields.password]),
       el("label", { class: "field" }, [el("span", { text: "Confirm password" }), fields.confirm]),
@@ -897,6 +908,7 @@
         text: "Already have an account? Log in",
         onclick: () => {
           clearInviteFromUrl();
+          Logic.forgetInviteCode();
           state.inviteCode = "";
           state.authChoice = "signin";
           render();
@@ -907,8 +919,11 @@
       event.preventDefault();
       if (state.saving) return;
       let password;
+      let inviteCode;
       try {
         password = readNewPassword(fields.password, fields.confirm);
+        inviteCode = Logic.extractInviteCode(invite.value);
+        if (!inviteCode) throw new Error("Paste the invite link or the code.");
       } catch (error) {
         setError(error.message);
         return;
@@ -917,10 +932,12 @@
       submit.disabled = true;
       setError("");
       try {
-        const result = await state.api.signUp(email.value, password, state.inviteCode);
+        state.inviteCode = inviteCode;
+        const result = await state.api.signUp(email.value, password, inviteCode);
         state.saving = false;
         submit.disabled = false;
         clearInviteFromUrl();
+        Logic.forgetInviteCode();
         state.inviteCode = "";
         state.authChoice = "signin";
         if (!result || !result.session) {
@@ -1988,6 +2005,7 @@
       function begin() {
         if (active || closed) return;
         active = true;
+        document.documentElement.classList.add("is-reordering");
         list.classList.add("is-sorting");
         row.classList.add("is-lifted");
         if (!reduced && navigator.vibrate) {
@@ -2006,7 +2024,10 @@
         if (closed || ev.pointerId !== pointerId) return;
         pointerY = ev.clientY;
         if (!active && Math.abs(pointerY - startY) >= 10) begin();
-        if (active) paint();
+        if (active) {
+          ev.preventDefault();
+          paint();
+        }
       }
 
       function clearMotion() {
@@ -2021,9 +2042,11 @@
       function detach() {
         clearTimeout(hold);
         cancelAnimationFrame(frame);
+        document.documentElement.classList.remove("is-reordering");
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", finish);
         window.removeEventListener("pointercancel", cancel);
+        window.removeEventListener("touchmove", onTouchMove);
       }
 
       function settle() {
@@ -2069,10 +2092,16 @@
         clearMotion();
       }
 
+      function onTouchMove(ev) {
+        if (!active || closed) return;
+        ev.preventDefault();
+      }
+
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", finish);
       window.addEventListener("pointercancel", cancel);
-    });
+      window.addEventListener("touchmove", onTouchMove, { passive: false });
+    }, { passive: false });
   }
 
   async function saveJobOrder(ticket, list) {
@@ -2520,11 +2549,31 @@
     return flattenLighting(straight);
   }
 
+  async function bitmapForReader(file) {
+    const header = new Uint8Array(await file.slice(0, 512 * 1024).arrayBuffer());
+    const dims = Logic.imageSizeFromBytes(header);
+    const options = {};
+    if (dims) {
+      const size = Logic.ocrImageSize(dims.width, dims.height, 2000);
+      if (size.width < dims.width || size.height < dims.height) {
+        options.resizeWidth = size.width;
+        options.resizeHeight = size.height;
+        options.resizeQuality = "high";
+      }
+    }
+    try {
+      return options.resizeWidth ? await createImageBitmap(file, options) : await createImageBitmap(file);
+    } catch (error) {
+      if (!options.resizeWidth) throw error;
+      return createImageBitmap(file);
+    }
+  }
+
   async function photoForReader(file) {
     if (typeof createImageBitmap !== "function") return { image: file, release: function () {} };
     let bitmap = null;
     try {
-      bitmap = await createImageBitmap(file);
+      bitmap = await bitmapForReader(file);
     } catch (error) {
       return { image: file, release: function () {} };
     }
@@ -2949,12 +2998,22 @@
         el("p", { text: status })
       ]);
       if (!used) {
+        const canShare = typeof navigator.share === "function";
         row.append(el("button", {
           type: "button",
           class: "button-small",
-          text: "Copy link",
+          text: canShare ? "Share" : "Copy link",
           onclick: async () => {
             const link = Logic.inviteLink(invite.code);
+            if (typeof navigator.share === "function") {
+              try {
+                await navigator.share({ text: "Make your account here: " + link });
+                setStatus("Link shared");
+                return;
+              } catch (error) {
+                if (error && error.name === "AbortError") return;
+              }
+            }
             try {
               await navigator.clipboard.writeText(link);
               setStatus("Link copied");
@@ -3523,6 +3582,7 @@
       if (next) {
         clearAuthFromUrl();
         clearInviteFromUrl();
+        Logic.forgetInviteCode();
         state.inviteCode = "";
       }
       if (!next) {

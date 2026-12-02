@@ -131,7 +131,7 @@ Supabase's JavaScript client can register a passkey, but that has to be turned o
 
 ## Invite someone
 
-A signed-in person can open **Invite someone**, create a link, and send it. The link looks like `https://chazz8990.github.io/work-order-checklist/?invite=CODE`. A fresh code opens **Sign up**, with **Already have an account? Log in** underneath. That link removes `?invite=` from the address. A code that was already used opens **Sign in** instead, and says only that the invite was used. It does not show who used it. After a successful sign-up, or when someone is already signed in, the page removes `?invite=` so Add to Home Screen does not keep the invite link. The home-screen manifest starts at `./` with no query. Confirm-email stays on, and the confirmation link returns to the site.
+A signed-in person can open **Invite someone**, create a link, and send it. **Share** includes the full URL, with a short “Make your account here:” message, when the phone can share. Otherwise **Copy link** copies `https://chazz8990.github.io/work-order-checklist/?invite=CODE`. The code is remembered for the tab if a redirect drops `?invite=`. **Have an invite? Create account** on Sign in accepts the full link or just the code. A fresh code opens **Sign up**, with **Already have an account? Log in** underneath. That link removes `?invite=` from the address. A code that was already used opens **Sign in** instead, and says only that the invite was used. It does not show who used it. After a successful sign-up, or when someone is already signed in, the page removes `?invite=` so Add to Home Screen does not keep the invite link. The home-screen manifest starts at `./` with no query. Confirm-email stays on, and the confirmation link returns to the site.
 
 Run `supabase/migrations/20261201210000_invite_status.sql` in the SQL editor so a used code can be recognized. Until that function exists, a fresh invite still opens sign-up and the Log in link is there. The function returns only `open`, `used`, `missing`, `expired`, or `invalid`.
 
@@ -180,7 +180,7 @@ Sign out on a shared computer when the list is done. After the invites migration
 node logic.test.js
 ```
 
-GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261202l`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
+GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261202m`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
 
 A ticket that is already **Completed** can be marked **RTI** on a chosen date. Its hours then count in that RTI week, and **Undo RTI** puts them back in the completed week.
 
