@@ -1281,6 +1281,7 @@ input.is-uncertain {
 .privacy-preview { width: 100%; height: auto; display: block; border-radius: 8px; background: #111; }
 .privacy-handle {
   position: absolute;
+  z-index: 1;
   width: 44px;
   height: 44px;
   margin-left: -22px;
@@ -1292,6 +1293,8 @@ input.is-uncertain {
   touch-action: none;
   padding: 0;
 }
+.privacy-size { display: flex; gap: 0.4rem; align-items: center; }
+.privacy-step { min-width: 44px; min-height: 44px; font-size: 1.35rem; line-height: 1; padding: 0; }
 .privacy-note { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.85rem; }
 
 .photo-progress:empty { display: none; }
