@@ -1513,6 +1513,13 @@
     return shell(historyBlocks());
   }
 
+  function dayCount(day) {
+    const parts = [];
+    if (day.finished) parts.push(day.finished + " finished");
+    if (day.progress) parts.push(day.progress + " in progress");
+    return parts.length ? parts.join(" · ") : "No cars";
+  }
+
   function drawDaily(route) {
     document.title = "Daily · Work orders";
     const today = Logic.chicagoDate(new Date());
@@ -1533,16 +1540,15 @@
       const open = day.date === selected;
       const row = el("button", {
         type: "button",
-        class: "day-row" + (open ? " is-open" : "") + (day.laborTenths ? "" : " is-empty"),
+        class: "day-row" + (open ? " is-open" : "") + (day.finishedTenths ? "" : " is-empty"),
         "aria-expanded": open ? "true" : "false",
         onclick: () => {
           location.hash = open ? "daily/" + week.sunday : "daily/" + week.sunday + "/" + day.date;
         }
       }, [
         el("span", { class: "day-name", text: day.heading }),
-        el("span", { class: "day-meta", text: day.tickets + (day.tickets === 1 ? " ticket" : " tickets") }),
-        el("span", { class: "day-hrs", text: Logic.formatHours(day.laborTenths) + " hrs" }),
-        el("span", { class: "day-checked", text: Logic.formatHours(day.checkedTenths) + " checked" })
+        el("span", { class: "day-meta", text: dayCount(day) }),
+        el("span", { class: "day-hrs", text: Logic.formatHours(day.finishedTenths) + " hrs" })
       ]);
       days.append(row);
       if (!open) return;
@@ -1551,20 +1557,30 @@
         return;
       }
       day.list.forEach((ticket) => {
-        days.append(el("a", { class: "ticket-link day-ticket", href: "#" + ticket.id }, [
+        const finished = Logic.ticketFinished(ticket);
+        const total = Logic.ticketTenths(ticket);
+        const done = Logic.doneTenths(ticket);
+        days.append(el("a", {
+          class: "ticket-link day-ticket" + (finished ? "" : " is-progress"),
+          href: "#" + ticket.id
+        }, [
           el("span", { class: "vehicle", text: ticket.vehicle }),
-          el("span", { class: "meta", text: Logic.formatHours(Logic.doneTenths(ticket)) + " checked" }),
-          el("span", { class: "hrs", text: Logic.formatHours(Logic.ticketTenths(ticket)) + " hrs" })
+          el("span", {
+            class: "meta",
+            text: finished ? "Finished" : "In progress · " + Logic.formatHours(done) + " of " + Logic.formatHours(total)
+          }),
+          el("span", { class: "hrs", text: Logic.formatHours(finished ? total : done) + " hrs" })
         ]));
       });
     });
+    const weekProgress = week.progress ? " · " + week.progress + " in progress" : "";
     return shell([
       el("h1", { text: "Daily" }),
-      el("p", { class: "lede", text: week.label + ". Hours are every job on the ticket. Checked is what is already flagged off." }),
+      el("p", { class: "lede", text: week.label + ". Totals count a vehicle only when every job is checked." }),
       nav,
       days,
-      el("p", { class: "week-total", text: "Week " + Logic.formatHours(week.laborTenths) + " hrs" }),
-      el("p", { class: "week-break", text: Logic.formatHours(week.checkedTenths) + " checked · " + week.tickets + (week.tickets === 1 ? " ticket" : " tickets") })
+      el("p", { class: "week-total", text: "Week " + Logic.formatHours(week.finishedTenths) + " hrs" }),
+      el("p", { class: "week-break", text: week.finished + " finished" + weekProgress })
     ]);
   }
 

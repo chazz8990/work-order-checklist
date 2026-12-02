@@ -252,41 +252,49 @@
     return tenthsIn(tickets, "waiting");
   }
 
+  function ticketFinished(ticket) {
+    const jobs = ticket && ticket.jobs;
+    return Array.isArray(jobs) && jobs.length > 0 && jobs.every((job) => job && job.checked);
+  }
+
   function dailyWeek(tickets, sundayIso) {
     const sunday = payWeekSunday(sundayIso);
     const days = [];
-    let laborTenths = 0;
-    let checkedTenths = 0;
-    let count = 0;
+    let finishedTenths = 0;
+    let finished = 0;
+    let progress = 0;
     for (let offset = 0; offset < 7; offset += 1) {
       const date = addDays(sunday, offset);
       const civil = parseCivilDate(date);
-      const list = (tickets || []).filter((ticket) => ticket && ticket.date === date);
-      const labor = list.reduce((sum, ticket) => sum + ticketTenths(ticket), 0);
-      const checked = list.reduce((sum, ticket) => sum + doneTenths(ticket), 0);
-      laborTenths += labor;
-      checkedTenths += checked;
-      count += list.length;
-      const show = civil.weekday !== 0 || labor > 0 || list.length > 0;
+      const list = (tickets || []).filter((ticket) => ticket && ticket.date === date)
+        .slice()
+        .sort((a, b) => String(a.vehicle || "").localeCompare(String(b.vehicle || "")));
+      const doneCars = list.filter(ticketFinished);
+      const openCars = list.filter((ticket) => !ticketFinished(ticket));
+      const labor = doneCars.reduce((sum, ticket) => sum + ticketTenths(ticket), 0);
+      finishedTenths += labor;
+      finished += doneCars.length;
+      progress += openCars.length;
+      const show = civil.weekday !== 0 || list.length > 0;
       if (!show) continue;
       days.push({
         date: date,
         weekday: civil.weekday,
         label: WEEKDAYS[civil.weekday],
         heading: formatDayHeading(date),
-        tickets: list.length,
-        laborTenths: labor,
-        checkedTenths: checked,
-        list: list.slice().sort((a, b) => a.vehicle.localeCompare(b.vehicle))
+        finished: doneCars.length,
+        progress: openCars.length,
+        finishedTenths: labor,
+        list: list
       });
     }
     return {
       sunday: sunday,
       label: formatPayWeekLabel(sunday),
       days: days,
-      laborTenths: laborTenths,
-      checkedTenths: checkedTenths,
-      tickets: count
+      finishedTenths: finishedTenths,
+      finished: finished,
+      progress: progress
     };
   }
 
@@ -2535,6 +2543,7 @@
     paidWeeks,
     weekHours,
     dailyWeek,
+    ticketFinished,
     goalStatus,
     goalStreak,
     goalRecord,

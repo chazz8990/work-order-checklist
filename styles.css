@@ -604,6 +604,7 @@ h3 {
 .day-empty { margin: 0 0 0.2rem 0.2rem; color: var(--muted); font-weight: 700; }
 
 .day-ticket { margin-left: 0.7rem; }
+.day-ticket.is-progress { border-style: dashed; }
 
 .ticket-link {
   display: grid;
