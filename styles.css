@@ -659,6 +659,18 @@ button.vehicle-title {
 .page-sheet .button-primary,
 .page-sheet .button-small { width: 100%; }
 
+.privacy-gate {
+  max-height: calc(100dvh - 1.5rem);
+  overflow: auto;
+}
+.privacy-gate .privacy-preview {
+  width: 100%;
+  max-height: 52vh;
+  object-fit: contain;
+  object-position: top center;
+  background: #f4f1ea;
+}
+
 .hours-button.is-uncertain {
   background: #fff6df;
   border-color: #8a5a00;
