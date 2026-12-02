@@ -180,10 +180,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261202ae/);
-assert.match(index, /logic\.js\?v=20261202ae/);
-assert.match(index, /app\.js\?v=20261202ae/);
-assert.match(index, /styles\.css\?v=20261202ae/);
+assert.match(index, /config\.js\?v=20261202af/);
+assert.match(index, /logic\.js\?v=20261202af/);
+assert.match(index, /app\.js\?v=20261202af/);
+assert.match(index, /styles\.css\?v=20261202af/);
 assert.match(app, /function goHome\(\)/);
 assert.match(app, /function askUncheck\(name\)/);
 assert.match(app, /text: "Uncheck"/);
@@ -606,6 +606,8 @@ assert.match(app, /class: "add-job-disclosure"/);
 assert.match(app, /class: "add-job-label", text: "Add job"/);
 assert.doesNotMatch(app, /text: "Add a job"/);
 assert.match(app, /Add another page/);
+assert.match(app, /pageShots\.length >= 2/);
+assert.match(app, /prior\.concat\(files\)/);
 assert.match(app, /Choose photos/);
 assert.match(app, /onclick: \(\) => openPhotoChoices\(null\)/);
 assert.doesNotMatch(app, /Fluids from the photo/);
@@ -1255,6 +1257,24 @@ assert.deepStrictEqual(doubled.jobs.map((job) => [job.name, job.tenths]), [["Ali
 const nonsense = logic.parseWorkOrderText("Sees li er gl ee\n087003355");
 assert.strictEqual(nonsense.jobs[0].name, "Unreadable job — check this line");
 assert.strictEqual(nonsense.jobs[0].lowConfidence, true);
+const highlander = fs.readFileSync(path.join(root, "fixtures/highlander-vehicle.txt"), "utf8");
+const highlanderRead = logic.parseWorkOrderText(highlander);
+assert.strictEqual(highlanderRead.vehicle, "2022 Toyota Highlander Hybrid Platinum");
+assert.doesNotMatch(highlanderRead.vehicle, /VIN|LIC|MILEAGE|41000|SAM123|Main Street|2\.5L|FHEV|Alex/);
+assert.deepStrictEqual(highlanderRead.jobs.map((job) => [job.name, logic.formatHours(job.tenths)]), [
+  ["Alignment recheck", "0.8"]
+]);
+const highlanderFuzzy = logic.parseVehicleDetails([
+  "Vehicle",
+  "Details:",
+  "2O22 T0Y0TA H1GHLANDER HYBR1D",
+  "PLAT1NUM",
+  "2.5L L4 FI FULL HYBRID EV-GAS (FHEV)",
+  "VIN #:",
+  "4T1BF1FK5CU123456"
+].join("\n"));
+assert.strictEqual(highlanderFuzzy.vehicle, "2022 Toyota Highlander Hybrid Platinum");
+assert.strictEqual(highlanderFuzzy.confident, true);
 assert.match(app, /photoReview/);
 assert.match(app, /Check this line/);
 assert.match(app, /showReadingReview/);
