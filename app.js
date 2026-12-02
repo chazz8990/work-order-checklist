@@ -16,6 +16,7 @@
     notice: "",
     photoChoice: false,
     addChoice: false,
+    addAnother: false,
     nameRules: [],
     loading: false,
     saving: false,
@@ -27,12 +28,13 @@
   };
 
   const inflight = new Map();
-  const uncertainMarks = { vehicles: new Set(), hours: new Set() };
+  const uncertainMarks = { vehicles: new Set(), hours: new Set(), checks: new Set() };
   const scanSources = new Map();
   let photoInput = null;
   let cameraInput = null;
   let pageShots = [];
   let pageTicket = null;
+  let pageBatch = false;
   let dataGeneration = 0;
   let refreshSeq = 0;
   let started = false;
@@ -143,6 +145,7 @@
     }
     for (const ticket of tickets) {
       ticket.vehicleUncertain = Boolean(ticket.vehicleUncertain) || uncertainMarks.vehicles.has(ticket.id);
+      ticket.checkHours = Boolean(ticket.checkHours) || uncertainMarks.checks.has(ticket.id);
       for (const job of ticket.jobs) {
         if (overrides.has(job.id)) job.checked = overrides.get(job.id);
         job.uncertainHours = Boolean(job.uncertainHours) || uncertainMarks.hours.has(job.id);
@@ -635,7 +638,7 @@
         type: "button",
         class: "top-link",
         text: "Add ticket",
-        onclick: () => startCamera(null)
+        onclick: () => startPagePicker(null)
       }));
     }
     const menuItems = [];
@@ -962,7 +965,7 @@
         type: "button",
         class: "button-primary",
         text: "Add ticket",
-        onclick: () => startCamera(null)
+        onclick: () => startPagePicker(null)
       }));
       blocks.push(el("a", { class: "text-button", href: "#new", text: "Add manually" }));
       return blocks;
@@ -2315,6 +2318,7 @@
       vehicleTitle(ticket),
       el("p", { class: "ticket-date", text: Logic.formatLongDate(ticket.date) }),
       summary,
+      ticket.checkHours ? el("p", { class: "uncertain-note", text: "Check the hours" }) : null,
       el("p", { class: "progress", "data-progress": "true", text: Logic.progressLabel(ticket) }),
       ticket.completedAt ? el("p", { class: "progress", text: completedLine(ticket) }) : null,
       ticket.rtiAt ? el("p", { class: "progress", text: rtiLine(ticket) }) : null,
@@ -3202,10 +3206,27 @@
         })
       ]);
     }
+    if (state.addAnother) {
+      return el("div", { class: "page-sheet" }, [
+        el("p", { text: "Add another page?" }),
+        el("button", { type: "button", class: "button-primary", text: "Add another page", onclick: () => addAnotherPage() }),
+        el("button", {
+          type: "button",
+          class: "button-small",
+          text: "Done",
+          onclick: () => {
+            state.addAnother = false;
+            pageBatch = false;
+            pageTicket = null;
+            render();
+          }
+        })
+      ]);
+    }
     if (!pageShots.length) return null;
     return el("div", { class: "page-sheet" }, [
       el("p", { text: "Page " + pageShots.length + " added." }),
-      el("button", { type: "button", class: "button-primary", text: "Take another page", onclick: () => { if (cameraInput) cameraInput.click(); } }),
+      el("button", { type: "button", class: "button-primary", text: "Add another page", onclick: () => addAnotherPage() }),
       el("button", { type: "button", class: "button-small", text: "Done", onclick: () => finishPages() }),
       el("button", {
         type: "button",
@@ -3238,8 +3259,30 @@
     cameraInput.click();
   }
 
+  function startPagePicker(ticket) {
+    if (!state.session || state.saving || state.passwordSetup) return;
+    pageTicket = ticket || null;
+    pageShots = [];
+    pageBatch = true;
+    state.addChoice = false;
+    state.photoChoice = false;
+    state.addAnother = false;
+    if (!photoInput) return;
+    photoInput.value = "";
+    photoInput.click();
+  }
+
+  function addAnotherPage() {
+    pageBatch = true;
+    state.addAnother = false;
+    if (!photoInput) return;
+    photoInput.value = "";
+    photoInput.click();
+  }
+
   function startLibrary(ticket) {
     if (!state.session || state.saving || state.passwordSetup) return;
+    pageBatch = false;
     pageTicket = ticket || null;
     pageShots = [];
     if (!photoInput) return;
@@ -3271,6 +3314,13 @@
     const files = Array.from(photoInput.files || []);
     photoInput.value = "";
     if (!files.length || state.saving) return;
+    if (pageBatch) {
+      const ticket = pageTicket;
+      state.addChoice = false;
+      state.addAnother = false;
+      readChosenPhotos(files, ticket);
+      return;
+    }
     const ticket = pageTicket;
     pageTicket = null;
     state.addChoice = false;
@@ -3343,7 +3393,9 @@
       jobs: draft.jobs
     });
     created.vehicleUncertain = draft.vehicleUncertain;
+    created.checkHours = Boolean(draft.checkHours);
     if (draft.vehicleUncertain) uncertainMarks.vehicles.add(created.id);
+    if (draft.checkHours) uncertainMarks.checks.add(created.id);
     created.jobs.forEach((job, index) => {
       const source = draft.jobs[index] || {};
       job.uncertainHours = Boolean(source.uncertainHours);
@@ -3357,7 +3409,10 @@
     state.tickets = [created, ...state.tickets.filter((item) => item.id !== created.id)];
     state.saving = false;
     state.photoChoice = false;
-    setStatus("Saved");
+    state.addAnother = true;
+    pageTicket = created;
+    pageBatch = true;
+    setStatus(draft.checkHours ? "Check the hours" : "Saved");
     setError("");
     if (currentRoute().name === "ticket" && currentRoute().id === id) render({ resetScroll: true });
     else location.hash = id;
@@ -3401,7 +3456,13 @@
     }
     noteLocalEdit();
     state.saving = false;
-    setStatus("Saved");
+    state.addAnother = true;
+    pageTicket = ticket;
+    pageBatch = true;
+    const checkHours = Logic.ticketTenths(ticket) > 150 || ticket.jobs.some((job) => job.tenths > 60);
+    ticket.checkHours = Boolean(ticket.checkHours) || checkHours;
+    if (ticket.checkHours) uncertainMarks.checks.add(ticket.id);
+    setStatus(ticket.checkHours ? "Check the hours" : "Saved");
     setError("");
     render();
   }

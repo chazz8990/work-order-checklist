@@ -170,10 +170,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261202k/);
-assert.match(index, /logic\.js\?v=20261202k/);
-assert.match(index, /app\.js\?v=20261202k/);
-assert.match(index, /styles\.css\?v=20261202k/);
+assert.match(index, /config\.js\?v=20261202l/);
+assert.match(index, /logic\.js\?v=20261202l/);
+assert.match(index, /app\.js\?v=20261202l/);
+assert.match(index, /styles\.css\?v=20261202l/);
 const styles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
 assert.match(styles, /width: min\(52rem, calc\(100% - 2rem\)\)/);
 assert.match(styles, /padding-left: env\(safe-area-inset-left\)/);
@@ -184,7 +184,10 @@ assert.match(styles, /--ink:\s*#1C2430/);
 assert.match(styles, /--summary:\s*#3A4654/);
 assert.doesNotMatch(styles, /#0f3d2e/i);
 assert.doesNotMatch(index, /#0f3d2e/i);
-assert.match(app, /text: "Add ticket",\s*onclick: \(\) => startCamera\(null\)/);
+assert.match(app, /text: "Add ticket",\s*onclick: \(\) => startPagePicker\(null\)/);
+assert.match(app, /text: "Add another page"/);
+assert.match(app, /text: "Check the hours"/);
+assert.doesNotMatch(app, /Take another page/);
 assert.doesNotMatch(app, /text: "Camera",\s*onclick: \(\) => startCamera\(null\)/);
 assert.match(index, /apple-mobile-web-app-capable/);
 assert.match(index, /manifest\.webmanifest/);
@@ -441,7 +444,7 @@ assert.match(app, /text: "Add photo"/);
 assert.match(app, /class: "add-job-disclosure"/);
 assert.match(app, /class: "add-job-label", text: "Add job"/);
 assert.doesNotMatch(app, /text: "Add a job"/);
-assert.match(app, /Take another page/);
+assert.match(app, /Add another page/);
 assert.match(app, /Choose photos/);
 assert.match(app, /onclick: \(\) => openPhotoChoices\(null\)/);
 assert.doesNotMatch(app, /Fluids from the photo/);
@@ -627,6 +630,48 @@ assert.deepStrictEqual(split.jobs.map((job) => [job.name, job.tenths]), [
   ["TPMS diagnostics", 5]
 ]);
 assert.strictEqual(logic.parseWorkOrderText("VEHICLE INSPECTION\n057028789 0.5").jobs[0].tenths, 5);
+const initialOrder = [
+  "HEADLIGHT (Front-Left)",
+  "  H11-55W H11-55W HEAD LIGHT 7010282 75 1 12.99 12.99",
+  "  SMALL BULB LABOR 087009268 75 4 13.99 55.96",
+  "HEADLIGHT (Front-Right)",
+  "  H11-55W H11-55W HEAD LIGHT 7010282 75 1 12.99 12.99",
+  "  SMALL BULB LABOR 087009268 75 4 13.99 55.96",
+  "COURTESY CHECK",
+  "  Battery Test Results",
+  "  COURTESY CHECK 017046930 75 1 N/C N/C"
+].join("\n");
+const headlights = logic.parseWorkOrderText(initialOrder);
+assert.deepStrictEqual(headlights.jobs.map((job) => [job.name, job.tenths]), [
+  ["Headlight (Front-Left)", 8],
+  ["Headlight (Front-Right)", 8],
+  ["Courtesy check", 1]
+]);
+assert.strictEqual(headlights.jobs.reduce((sum, job) => sum + job.tenths, 0), 17);
+const flatHeadlight = logic.parseWorkOrderText([
+  "HEADLIGHT (Front-Left)",
+  "H11-55W H11-55W HEAD LIGHT 7010282 75 1 12.99 12.99",
+  "SMALL BULB LABOR 087009268 75 4 13.99 55.96"
+].join("\n"));
+assert.deepStrictEqual(flatHeadlight.jobs.map((job) => [job.name, job.tenths]), [
+  ["Headlight (Front-Left)", 8]
+]);
+const wildHours = logic.ticketDraftFromReading({
+  vehicle: "2015 Lexus IS250 Base",
+  vehicleConfident: true,
+  jobs: [{ name: "Headlight", tenths: 270, lowConfidence: false }]
+}, "2026-12-01");
+assert.strictEqual(wildHours.checkHours, true);
+assert.strictEqual(wildHours.jobs[0].uncertainHours, true);
+const saneHours = logic.ticketDraftFromReading({
+  vehicle: "2015 Lexus IS250 Base",
+  vehicleConfident: true,
+  jobs: [
+    { name: "Headlight (Front-Left)", tenths: 8, lowConfidence: false },
+    { name: "Courtesy check", tenths: 1, lowConfidence: false }
+  ]
+}, "2026-12-01");
+assert.strictEqual(saneHours.checkHours, false);
 assert.strictEqual(logic.parseWorkOrderText("VEHICLE INSPECTION\n0570287 89").jobs[0].tenths, 5);
 assert.strictEqual(logic.parseWorkOrderText("OIL CHANGE\nO37003355").jobs[0].tenths, 3);
 assert.strictEqual(logic.parseWorkOrderText("SPARK PLUGS\n1870424 55").jobs[0].tenths, 18);

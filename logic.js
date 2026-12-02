@@ -746,6 +746,8 @@
       const tire = tireServiceName(header, [header].concat(flushLines || []).join("\n"));
       if (tire) return { name: tire, confident: true };
     }
+    const parenName = headerWithParenthetical(header);
+    if (parenName) return { name: parenName, confident: true };
     const named = normalizeJobName(header, friendlyJobName(header, ""), header, "", header);
     const tireName = named.name === "Tires" || /tires$/i.test(named.name || "");
     if (named.confident && named.name && !tireName) return named;
@@ -797,6 +799,39 @@
     return String(line || "").replace(/(^|[^\d])([01]\d{6})\s+(\d{2})(?!\d)/g, function (match, pre, seven, two) {
       return pre + seven + two;
     });
+  }
+
+  function isPriceAmount(token) {
+    return /^\d+\.\d{2}$/.test(String(token || "")) && (Number(token) >= 10 || !/0$/.test(String(token)));
+  }
+
+  function isDetailLine(line) {
+    const upper = String(line || "").toUpperCase();
+    if (/\b(?:LABOR|BULB)\b/.test(upper)) return true;
+    if (/\b[A-Z]?\d{2,3}-\d{2,3}W\b/.test(upper)) return true;
+    return false;
+  }
+
+  function isStandaloneHeader(line) {
+    if (!line || isDetailLine(line)) return false;
+    if (laborNumbersFromLine(line).length) return false;
+    if (sevenDigitArticle(normalizeOcrDigits(line))) return false;
+    if (/\d+\.\d{2}\b/.test(line)) return false;
+    const core = String(line).replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+    return Boolean(core) && isFlushJobHeader(core);
+  }
+
+  function headerWithParenthetical(header) {
+    const match = String(header || "").trim().match(/^([^(]+?)\s*(\([^)]+\))\s*$/);
+    if (!match) return "";
+    const main = titleFromHeader(match[1]);
+    return main ? main + " " + match[2] : "";
+  }
+
+  function hoursLookWrong(jobs) {
+    const list = jobs || [];
+    const total = list.reduce(function (sum, job) { return sum + (Number(job && job.tenths) || 0); }, 0);
+    return total > 150 || list.some(function (job) { return (Number(job && job.tenths) || 0) > 60; });
   }
 
   function leadBeforeLabor(line) {
@@ -1366,16 +1401,20 @@
   }
 
   function hoursTokenFromTail(after) {
-    const source = String(after || "");
-    const decimal = source.match(/\b[\doOiIl|zZsS]+\s*\.\s*[\doOiIl|zZsS]{1,2}\b/);
-    if (decimal) {
-      const repaired = repairHoursToken(decimal[0]);
-      if (/^\d+\.\d{1,2}$/.test(repaired)) return repaired;
+    const source = String(after || "").replace(/\b\d+\.\d{2}\b/g, function (token) {
+      return isPriceAmount(token) ? " " : token;
+    });
+    const decimals = source.match(/\b[\doOiIl|zZsS]+\s*\.\s*[\doOiIl|zZsS]{1,2}\b/g) || [];
+    for (let i = 0; i < decimals.length; i += 1) {
+      const repaired = repairHoursToken(decimals[i]);
+      if (/^\d+\.\d{1,2}$/.test(repaired) && !isPriceAmount(repaired) && toTenths(repaired) < 100) return repaired;
     }
-    const compact = source.match(/\b\d{2}\b|\b[\doOiIl|zZsS]{2}\b/);
-    if (!compact) return "";
-    const repaired = repairHoursToken(compact[0]);
-    return /^\d{2}$/.test(repaired) ? repaired : "";
+    const compact = source.match(/\b\d{2}\b|\b[\doOiIl|zZsS]{2}\b/g) || [];
+    for (let i = 0; i < compact.length; i += 1) {
+      const repaired = repairHoursToken(compact[i]);
+      if (/^\d{2}$/.test(repaired)) return repaired;
+    }
+    return "";
   }
 
   function sevenDigitArticle(line) {
@@ -1399,7 +1438,7 @@
     if (!token) return null;
     if (/^[01]/.test(article) && !hadTech && !techThenMore && /^\d{2}$/.test(token) && !/\d+\.\d/.test(after)) return null;
     const tenths = tenthsFromHoursToken(token);
-    if (tenths == null) return null;
+    if (tenths == null || tenths >= 100) return null;
     return { article: article, tenths: tenths };
   }
 
@@ -1447,6 +1486,7 @@
     let sectionTenths = 0;
     let sectionArticle = "";
     let pendingArticle = "";
+    let standaloneHeader = false;
     function addFluids(target, linesToRead) {
       if (!target) return;
       const found = fluidsFromLines(linesToRead);
@@ -1550,7 +1590,7 @@
       const labor = laborNumbersFromLine(line);
       if (labor.length) {
         const lead = leadBeforeLabor(line);
-        if (!note && lead && isFlushJobHeader(lead) && (!headerLocked || !sameNineSection(heading, lead))) {
+        if (!standaloneHeader && !note && lead && isFlushJobHeader(lead) && !isDetailLine(lead) && (!headerLocked || !sameNineSection(heading, lead))) {
           if (!partsForNextJob) addFluids(openJob, partLines);
           heading = lead;
           block = [lead];
@@ -1558,6 +1598,7 @@
           flushLines = [];
           partsForNextJob = true;
           headerLocked = true;
+          standaloneHeader = false;
         }
         const before = partsForNextJob ? partLines : [];
         if (!partsForNextJob) addFluids(openJob, partLines);
@@ -1602,7 +1643,7 @@
         partLines.push(line);
         return;
       }
-      if (!note && isFlushJobHeader(line)) {
+      if (!note && isStandaloneHeader(line)) {
         if (!partsForNextJob) addFluids(openJob, partLines);
         const carried = headerLocked && heading && partsForNextJob ? flushLines.concat(heading) : [];
         heading = line;
@@ -1611,6 +1652,7 @@
         flushLines = carried;
         partsForNextJob = true;
         headerLocked = true;
+        standaloneHeader = true;
         return;
       }
       if (note) {
@@ -1689,6 +1731,7 @@
   function ticketDraftFromReading(parsed, today) {
     const jobs = ((parsed && parsed.jobs) || []).filter((job) => job && job.tenths > 0 && cleanText(job.name));
     if (!jobs.length) return null;
+    const checkHours = hoursLookWrong(jobs);
     let date = parsed.date;
     if (!parseCivilDate(date) || isFutureCivilDate(date)) date = today;
     if (!parseCivilDate(date)) return null;
@@ -1702,11 +1745,12 @@
       date: date,
       vehicle: vehicle,
       vehicleUncertain: vehicleUncertain,
+      checkHours: checkHours,
       jobs: jobs.slice(0, 50).map((job) => ({
         name: job.name,
         tenths: job.tenths,
         fluids: cleanFluids(job.fluids),
-        uncertainHours: Boolean(job.lowConfidence),
+        uncertainHours: Boolean(job.lowConfidence) || checkHours || job.tenths > 60,
         sourceHeader: job.sourceHeader || "",
         sourceArticle: job.sourceArticle || "",
         sourceTenths: job.sourceTenths
