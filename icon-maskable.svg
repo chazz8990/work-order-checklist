@@ -1,13 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" fill="#3A4654"/>
-  <g transform="translate(256 256) scale(0.72)">
-    <g transform="translate(0 8) rotate(-52)">
-      <path fill="#ffffff" fill-rule="evenodd" d="M-78 -140 h44 c10 0 18 8 18 20 v32 h28 v-32 c0-12 8-20 18-20 h44 c14 0 24 12 24 28 v36 c0 18 -14 32 -32 32 h-24 c-2 16 -18 28 -36 28 h-4 c-18 0 -34-12 -36-28 h-24 c-18 0 -32-14 -32-32 v-36 c0-16 10-28 24-28 z M-12 -140 h24 v56 c0 10 -6 16 -12 16 s-12-6 -12-16 z"/>
-      <rect x="-26" y="-16" width="52" height="168" rx="18" fill="#ffffff"/>
-    </g>
-    <g transform="translate(118 132)">
-      <circle r="36" fill="#1F6FEB"/>
-      <path d="M-16 2 -4 16 20 -14" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-    </g>
+  <g transform="translate(256 270) scale(0.78) rotate(45)" fill="#ffffff">
+    <rect x="-78" y="-200" width="42" height="118" rx="12"/>
+    <rect x="36" y="-200" width="42" height="118" rx="12"/>
+    <rect x="-78" y="-108" width="156" height="42" rx="10"/>
+    <rect x="-24" y="-78" width="48" height="164" rx="10"/>
+    <path fill-rule="evenodd" d="M0 118 m-62 0 a62 62 0 1 0 124 0 a62 62 0 1 0 -124 0 z M0 118 m-28 0 a28 28 0 1 1 56 0 a28 28 0 1 1 -56 0 z"/>
+  </g>
+  <g transform="translate(390 400)">
+    <circle r="36" fill="#1F6FEB"/>
+    <path d="M-16 2 -3 16 18 -14" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 </svg>

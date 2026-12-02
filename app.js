@@ -882,7 +882,7 @@
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
       el("a", { class: "brand", href: "#" }, [
-        el("img", { class: "brand-mark", src: "icon.svg", alt: "", width: "28", height: "28" }),
+        el("img", { class: "brand-mark", src: "icon.svg?v=20261202u", alt: "", width: "28", height: "28" }),
         "Work orders"
       ]),
       signedIn ? weekGoalCard(true) : null,
