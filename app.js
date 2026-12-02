@@ -1988,6 +1988,7 @@
       function begin() {
         if (active || closed) return;
         active = true;
+        document.documentElement.classList.add("is-reordering");
         list.classList.add("is-sorting");
         row.classList.add("is-lifted");
         if (!reduced && navigator.vibrate) {
@@ -2006,7 +2007,10 @@
         if (closed || ev.pointerId !== pointerId) return;
         pointerY = ev.clientY;
         if (!active && Math.abs(pointerY - startY) >= 10) begin();
-        if (active) paint();
+        if (active) {
+          ev.preventDefault();
+          paint();
+        }
       }
 
       function clearMotion() {
@@ -2021,9 +2025,11 @@
       function detach() {
         clearTimeout(hold);
         cancelAnimationFrame(frame);
+        document.documentElement.classList.remove("is-reordering");
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", finish);
         window.removeEventListener("pointercancel", cancel);
+        window.removeEventListener("touchmove", onTouchMove);
       }
 
       function settle() {
@@ -2069,10 +2075,16 @@
         clearMotion();
       }
 
+      function onTouchMove(ev) {
+        if (!active || closed) return;
+        ev.preventDefault();
+      }
+
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", finish);
       window.addEventListener("pointercancel", cancel);
-    });
+      window.addEventListener("touchmove", onTouchMove, { passive: false });
+    }, { passive: false });
   }
 
   async function saveJobOrder(ticket, list) {
@@ -2520,11 +2532,31 @@
     return flattenLighting(straight);
   }
 
+  async function bitmapForReader(file) {
+    const header = new Uint8Array(await file.slice(0, 512 * 1024).arrayBuffer());
+    const dims = Logic.imageSizeFromBytes(header);
+    const options = {};
+    if (dims) {
+      const size = Logic.ocrImageSize(dims.width, dims.height, 2000);
+      if (size.width < dims.width || size.height < dims.height) {
+        options.resizeWidth = size.width;
+        options.resizeHeight = size.height;
+        options.resizeQuality = "high";
+      }
+    }
+    try {
+      return options.resizeWidth ? await createImageBitmap(file, options) : await createImageBitmap(file);
+    } catch (error) {
+      if (!options.resizeWidth) throw error;
+      return createImageBitmap(file);
+    }
+  }
+
   async function photoForReader(file) {
     if (typeof createImageBitmap !== "function") return { image: file, release: function () {} };
     let bitmap = null;
     try {
-      bitmap = await createImageBitmap(file);
+      bitmap = await bitmapForReader(file);
     } catch (error) {
       return { image: file, release: function () {} };
     }

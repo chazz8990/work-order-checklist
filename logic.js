@@ -1715,6 +1715,38 @@
     return { vehicle, vehicleConfident, date, jobs };
   }
 
+  function imageSizeFromBytes(bytes) {
+    const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+    if (data.length >= 24 && data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) {
+      const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      return { width: view.getUint32(16), height: view.getUint32(20) };
+    }
+    if (data.length > 4 && data[0] === 0xff && data[1] === 0xd8) {
+      let i = 2;
+      while (i + 9 < data.length) {
+        if (data[i] !== 0xff) {
+          i += 1;
+          continue;
+        }
+        const marker = data[i + 1];
+        if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+          i += 2;
+          continue;
+        }
+        const size = (data[i + 2] << 8) + data[i + 3];
+        if ((marker >= 0xc0 && marker <= 0xc3) || (marker >= 0xc5 && marker <= 0xc7)) {
+          return {
+            height: (data[i + 5] << 8) + data[i + 6],
+            width: (data[i + 7] << 8) + data[i + 8]
+          };
+        }
+        if (size < 2) break;
+        i += 2 + size;
+      }
+    }
+    return null;
+  }
+
   function ocrImageSize(width, height, maxEdge) {
     const edge = Math.max(Number(width) || 0, Number(height) || 0);
     const limit = Number(maxEdge) || 0;
@@ -1842,6 +1874,7 @@
     applyJobNameRule,
     isMissingRulesTable,
     ocrImageSize,
+    imageSizeFromBytes,
     friendlyJobName
   };
 });
