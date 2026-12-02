@@ -797,9 +797,19 @@
 
   const HEADER_ACRONYMS = { TPMS: "TPMS", CVT: "CVT", ABS: "ABS", "A/C": "A/C", AC: "A/C" };
 
-  // OCR text has no bold. A left-flush all-caps line is the section header.
+  function isIgnoredHeader(line) {
+    const upper = String(line || "").toUpperCase().trim();
+    if (/^(?:SIGNATURE|CUSTOMER|THANK|INVOICE|PAYMENT|CASHIER|ADVISOR|TECHNICIAN|SUBTOTAL|WORK ORDER|PAGE)\b/.test(upper)) return true;
+    if (/\b(?:BALANCE DUE|AMOUNT DUE|THANK YOU)\b/.test(upper)) return true;
+    if (/VEHICLE\s+(?:NOTES|DETAILS)/.test(upper)) return true;
+    return false;
+  }
+
+  // A left-flush all-caps line, or a bold line from the reader, starts a job.
+  // Known names are only a rename layer on top of that header.
   function isFlushJobHeader(line) {
     if (!line || line.length < 3 || line.length > 90) return false;
+    if (isIgnoredHeader(line)) return false;
     if (/^\*/.test(line)) return false;
     if (/\d{5,}/.test(line) || /^\d{4}\b/.test(line)) return false;
     if (/\b\d+(?:\.\d+)?\s*(?:qt|qts|gal|gals|oz|ml|l)\b/i.test(line)) return false;
@@ -889,12 +899,10 @@
     if (ruled) return { name: ruled, confident: true };
     if (isCarCareHeader(header)) return { name: "Car care package w/ rotate", confident: true };
     if (isCompleteInspectionHeader(header)) return { name: "CVI", confident: true };
+    const alignTokens = foldOcr([header].concat(flushLines || [], laborLine || "").join(" ")).split(" ").filter(Boolean);
+    const aligned = alignmentFromTokens(alignTokens);
+    if (aligned) return { name: aligned, confident: true };
     const upper = String(header || "").toUpperCase();
-    if (/ALIGN/.test(upper)) {
-      if (/RECHECK/.test(upper)) return { name: "Alignment recheck", confident: true };
-      if (/\b(?:CHECK|CHK)\b/.test(upper)) return { name: "Alignment check", confident: true };
-      return { name: "Alignment", confident: true };
-    }
     if (/ROTATION/.test(upper) || (/BALANCE/.test(upper) && !/MOUNT/.test(upper))) {
       const tire = tireServiceName(header, [header].concat(flushLines || []).join("\n"));
       if (tire) return { name: tire, confident: true };
@@ -947,6 +955,61 @@
     });
   }
 
+  // O/0, l/1, and S/5 inside a token that is trying to be a labor article.
+  function repairArticleToken(token) {
+    const digits = String(token || "")
+      .replace(/[Oo]/g, "0")
+      .replace(/[Il|]/g, "1")
+      .replace(/[Ss]/g, "5")
+      .replace(/[Bb]/g, "8")
+      .replace(/\D/g, "");
+    if (!/^\d{9}$/.test(digits) || digits.startsWith("00")) return "";
+    return digits;
+  }
+
+  function articlesFromDigitPass(digitText) {
+    const cleaned = String(digitText || "")
+      .replace(/[Oo]/g, "0")
+      .replace(/[Il|]/g, "1")
+      .replace(/[Ss]/g, "5")
+      .replace(/[Bb]/g, "8");
+    const found = [];
+    const matches = cleaned.match(/(?:^|\D)(\d{9})(?!\d)/g) || [];
+    matches.forEach((token) => {
+      const digits = token.replace(/\D/g, "");
+      if (!digits.startsWith("00") && found.indexOf(digits) < 0) found.push(digits);
+    });
+    return found;
+  }
+
+  // The digit-only OCR pass is trusted on a LABOR line and on a token that
+  // already looks like a misread article. Qty and prices are left alone.
+  function applyDigitPass(text, digitText) {
+    const articles = articlesFromDigitPass(digitText);
+    if (!articles.length) return String(text || "");
+    let cursor = 0;
+    return String(text || "").split("\n").map((line) => {
+      if (cursor >= articles.length) return line;
+      const parts = line.split(/(\s+)/);
+      for (let i = 0; i < parts.length; i += 1) {
+        const repaired = repairArticleToken(parts[i]);
+        const broken = /[OoIl|Ss]/.test(parts[i]) && /\d/.test(parts[i]);
+        if (!repaired && !(broken && /\bLABOR\b/i.test(line))) continue;
+        const next = articles[cursor];
+        if (repaired && repaired !== next && !/\bLABOR\b/i.test(line)) continue;
+        parts[i] = next;
+        cursor += 1;
+        return parts.join("");
+      }
+      if (/\bLABOR\b/i.test(line) && !/\d{9}/.test(normalizeOcrDigits(line))) {
+        const next = articles[cursor];
+        cursor += 1;
+        return line + " " + next;
+      }
+      return line;
+    }).join("\n");
+  }
+
   function glueSplitArticle(line) {
     if (/TN/i.test(line || "")) return String(line || "");
     return String(line || "").replace(/(^|[^\d])([01]\d{6})\s+(\d{2})(?!\d)/g, function (match, pre, seven, two) {
@@ -963,6 +1026,15 @@
     if (/\b(?:LABOR|BULB)\b/.test(upper)) return true;
     if (/\b[A-Z]?\d{2,3}-\d{2,3}W\b/.test(upper)) return true;
     return false;
+  }
+
+  function isBoldJobHeader(line) {
+    if (!line || isDetailLine(line) || isIgnoredHeader(line)) return false;
+    if (laborNumbersFromLine(line).length) return false;
+    if (/\d{5,}/.test(line) || /^\d{4}\b/.test(line) || /\$/.test(line) || /\d+\.\d{2}\b/.test(line)) return false;
+    if (/\b\d+(?:\.\d+)?\s*(?:qt|qts|gal|gals|oz|ml|l)\b/i.test(line)) return false;
+    const letters = line.match(/[A-Za-z]/g) || [];
+    return letters.length >= 3;
   }
 
   function isStandaloneHeader(line) {
@@ -1010,8 +1082,15 @@
       found.push({ digits, tenths: Number(digits.slice(0, 2)) });
     }
     const source = glueSplitArticle(normalizeOcrDigits(line));
-    const compact = source.match(/\d{9}/g) || [];
-    compact.forEach(add);
+    const bounded = [];
+    const boundedRe = /(?:^|\D)(\d{9})(?!\d)/g;
+    let boundedMatch;
+    while ((boundedMatch = boundedRe.exec(source))) bounded.push(boundedMatch[1]);
+    bounded.forEach(add);
+    String(source).split(/\s+/).forEach((token) => {
+      const repaired = repairArticleToken(token);
+      if (repaired) add(repaired);
+    });
     const spaced = source.match(/\d{3}[\s-]\d{3}[\s-]\d{3}/g) || [];
     spaced.forEach((token) => add(token.replace(/\D/g, "")));
     return found;
@@ -1226,6 +1305,19 @@
       collected.push(lines[i]);
     }
     return vehicleFromDetailText(collected.join(" "));
+  }
+
+  function articleColumnCrop(width, height) {
+    const w = Math.max(1, Math.round(Number(width) || 0));
+    const h = Math.max(1, Math.round(Number(height) || 0));
+    const x = Math.round(w * 0.28);
+    const y = Math.round(h * 0.18);
+    return {
+      x: x,
+      y: y,
+      width: Math.max(1, Math.min(w - x, Math.round(w * 0.42))),
+      height: Math.max(1, Math.min(h - y, Math.round(h * 0.62)))
+    };
   }
 
   function vehicleDetailCrop(width, height) {
@@ -1635,11 +1727,96 @@
     return tenthsFromHoursToken(normalized);
   }
 
+  function isTicketFooter(line) {
+    const text = String(line || "").trim();
+    if (!text) return false;
+    if (/^\[\d+\]\s*-/.test(text)) return true;
+    if (/this charge represents/i.test(text)) return true;
+    if (/flat rate charged/i.test(text)) return true;
+    if (/mitchell labor/i.test(text)) return true;
+    if (/^PSI\b/i.test(text)) return true;
+    if (/^Torque\b/i.test(text)) return true;
+    if (/^OE\s*:/i.test(text)) return true;
+    if (/parts\s+return/i.test(text)) return true;
+    if (/^page\s+\d+\s+of\s+\d+/i.test(text)) return true;
+    return false;
+  }
+
+  function isGibberishText(text) {
+    const words = String(text || "").toLowerCase().match(/[a-z]{2,}/g) || [];
+    if (words.length < 4) return false;
+    const solid = words.filter((word) => word.length >= 4 && /[aeiou]/.test(word));
+    return solid.length / words.length <= 0.34;
+  }
+
+  const UNREADABLE_JOB = "Unreadable job — check this line";
+
+  function settleJobName(named) {
+    if (!named || !named.name) return named;
+    if (named.confident) return named;
+    if (!isGibberishText(named.name)) return named;
+    return { name: UNREADABLE_JOB, confident: false };
+  }
+
+  function alignmentRank(name) {
+    if (name === "Alignment recheck") return 3;
+    if (name === "Alignment check") return 2;
+    if (name === "Alignment") return 1;
+    return 0;
+  }
+
+  function dedupeJobs(list) {
+    const kept = [];
+    (list || []).forEach((job) => {
+      const article = job && job.sourceArticle ? String(job.sourceArticle) : "";
+      if (!article) {
+        kept.push(job);
+        return;
+      }
+      const sameName = kept.findIndex((item) => item.sourceArticle === article && item.name === job.name);
+      if (sameName >= 0) return;
+      const family = kept.findIndex((item) => {
+        return item.sourceArticle === article && alignmentRank(item.name) && alignmentRank(job.name);
+      });
+      if (family >= 0) {
+        if (alignmentRank(job.name) > alignmentRank(kept[family].name)) kept[family] = job;
+        return;
+      }
+      kept.push(job);
+    });
+    return kept;
+  }
+
+  function readingLines(text, options) {
+    const marked = options && Array.isArray(options.lines) ? options.lines : null;
+    if (marked && marked.length) {
+      return marked.map((line) => ({
+        raw: String(line && line.text != null ? line.text : line || ""),
+        bold: Boolean(line && line.bold),
+        confidence: line && line.confidence != null && line.confidence !== "" ? Number(line.confidence) : null
+      }));
+    }
+    return String(text || "").replace(/\r/g, "").split("\n").map((raw) => ({
+      raw: raw,
+      bold: false,
+      confidence: null
+    }));
+  }
+
+  function lowerScore(left, right) {
+    const a = Number.isFinite(left) ? left : null;
+    const b = Number.isFinite(right) ? right : null;
+    if (a == null) return b;
+    if (b == null) return a;
+    return Math.min(a, b);
+  }
+
   function parseWorkOrderText(text, options) {
     const tokens = (options && options.tokens) || [];
     const nameRules = (options && options.rules) || [];
-    const frhMode = isFrhLayout(text);
-    const lines = String(text || "").replace(/\r/g, "").split("\n");
+    const records = readingLines(text, options);
+    const sourceText = String(text || "") || records.map((record) => record.raw).join("\n");
+    const frhMode = isFrhLayout(sourceText);
     let heading = "";
     let block = [];
     let headerLocked = false;
@@ -1657,16 +1834,29 @@
     let sectionArticle = "";
     let pendingArticle = "";
     let standaloneHeader = false;
+    let sectionConfidence = null;
+    let pastFooter = false;
+    function uncertain(named, tenths, digitsConfidence, lineScore) {
+      const courtesy = named.name === "Courtesy check";
+      const readScore = lowerScore(sectionConfidence, lineScore);
+      return !named.confident || (tenths === 1 && !courtesy) || (digitsConfidence != null && digitsConfidence < LOW_CONFIDENCE) || (readScore != null && readScore < LOW_CONFIDENCE);
+    }
     function addFluids(target, linesToRead) {
       if (!target) return;
       const found = fluidsFromLines(linesToRead);
       if (!found.length) return;
       target.fluids = (target.fluids || []).concat(found);
     }
-    lines.forEach((raw) => {
+    records.forEach((record) => {
+      const raw = record.raw;
+      const lineScore = Number.isFinite(record.confidence) ? record.confidence : null;
       const indent = (String(raw).match(/^[ \t]*/) || [""])[0].length;
       const line = String(raw).trim();
       if (!line) return;
+      if (pastFooter || isTicketFooter(line)) {
+        pastFooter = true;
+        return;
+      }
       const note = indent > 0 || /^\*/.test(line);
       if (!date) {
         const foundDate = labeledDate(line);
@@ -1699,7 +1889,7 @@
                 name: named.name,
                 tenths: sectionTenths,
                 fluids: fluidsFromLines(partLines),
-                lowConfidence: !named.confident || (sectionTenths === 1 && !courtesy),
+                lowConfidence: uncertain(named, sectionTenths, null, lineScore),
                 sourceHeader: heading,
                 sourceArticle: sectionArticle,
                 sourceTenths: sectionTenths
@@ -1708,6 +1898,7 @@
             }
           }
           heading = lead;
+          sectionConfidence = lineScore;
           headerLocked = true;
           sectionTenths = 0;
           sectionArticle = "";
@@ -1738,7 +1929,7 @@
                 name: named.name,
                 tenths: sectionTenths,
                 fluids: fluidsFromLines(partLines),
-                lowConfidence: !named.confident || (sectionTenths === 1 && !courtesy),
+                lowConfidence: uncertain(named, sectionTenths, null, lineScore),
                 sourceHeader: heading,
                 sourceArticle: sectionArticle,
                 sourceTenths: sectionTenths
@@ -1747,6 +1938,7 @@
             }
           }
           heading = line;
+          sectionConfidence = lineScore;
           headerLocked = true;
           sectionTenths = 0;
           sectionArticle = "";
@@ -1760,9 +1952,11 @@
       const labor = laborNumbersFromLine(line);
       if (labor.length) {
         const lead = leadBeforeLabor(line);
-        if (!standaloneHeader && !note && lead && isFlushJobHeader(lead) && !isDetailLine(lead) && (!headerLocked || !sameNineSection(heading, lead))) {
+        const leadIsHeader = lead && (isFlushJobHeader(lead) || (record.bold && isBoldJobHeader(lead)));
+        if (!standaloneHeader && !note && leadIsHeader && !isDetailLine(lead) && (!headerLocked || !sameNineSection(heading, lead))) {
           if (!partsForNextJob) addFluids(openJob, partLines);
           heading = lead;
+          sectionConfidence = lineScore;
           block = [lead];
           partLines = [];
           flushLines = [];
@@ -1781,14 +1975,14 @@
             const ruled = applyJobNameRule(nameRules, heading || line, item.digits);
             if (ruled) named = { name: ruled, confident: true };
           }
+          named = settleJobName(named);
           if (!named.name) return;
           const confidence = confidenceForDigits(tokens, item.digits);
-          const courtesy = named.name === "Courtesy check";
           const job = {
             name: named.name,
             tenths: item.tenths,
             fluids: [],
-            lowConfidence: !named.confident || (item.tenths === 1 && !courtesy) || (confidence != null && confidence < LOW_CONFIDENCE),
+            lowConfidence: uncertain(named, item.tenths, confidence, lineScore),
             sourceHeader: heading || "",
             sourceArticle: item.digits,
             sourceTenths: item.tenths
@@ -1813,10 +2007,11 @@
         partLines.push(line);
         return;
       }
-      if (!note && isStandaloneHeader(line)) {
+      if (!note && (isStandaloneHeader(line) || (record.bold && isBoldJobHeader(line)))) {
         if (!partsForNextJob) addFluids(openJob, partLines);
         const carried = headerLocked && heading && partsForNextJob ? flushLines.concat(heading) : [];
         heading = line;
+        sectionConfidence = lineScore;
         block = [line];
         partLines = [];
         flushLines = carried;
@@ -1839,6 +2034,7 @@
         if (strong || block.length === 0) {
           if (!partsForNextJob) addFluids(openJob, partLines);
           heading = line;
+          sectionConfidence = lineScore;
           block = [line];
           partLines = [];
           partsForNextJob = true;
@@ -1860,7 +2056,7 @@
             name: named.name,
             tenths: sectionTenths,
             fluids: fluidsFromLines(partLines),
-            lowConfidence: !named.confident || (sectionTenths === 1 && !courtesy),
+            lowConfidence: uncertain(named, sectionTenths, null, null),
             sourceHeader: heading,
             sourceArticle: sectionArticle,
             sourceTenths: sectionTenths
@@ -1868,7 +2064,7 @@
         }
       }
     } else if (!partsForNextJob) addFluids(openJob, partLines);
-    const details = parseVehicleDetails(text);
+    const details = parseVehicleDetails(sourceText);
     let vehicleConfident = false;
     if (details.vehicle) {
       vehicle = details.vehicle;
@@ -1882,7 +2078,7 @@
       vehicle = year + " " + titleCaseWords(make + " " + model);
       vehicleConfident = true;
     }
-    return { vehicle, vehicleConfident, date, jobs };
+    return { vehicle, vehicleConfident, date, jobs: dedupeJobs(jobs) };
   }
 
   function imageSizeFromBytes(bytes) {
@@ -1915,6 +2111,17 @@
       }
     }
     return null;
+  }
+
+  function ocrReaderSize(width, height, targetWidth) {
+    const w = Math.max(1, Math.round(Number(width) || 0) || 1);
+    const h = Math.max(1, Math.round(Number(height) || 0) || 1);
+    const target = Math.max(1, Math.round(Number(targetWidth) || 0) || 1);
+    const scale = target / w;
+    return {
+      width: Math.max(1, Math.round(w * scale)),
+      height: Math.max(1, Math.round(h * scale))
+    };
   }
 
   function ocrImageSize(width, height, maxEdge) {
@@ -2037,6 +2244,7 @@
     isFluidService,
     parseVehicleDetails,
     vehicleDetailCrop,
+    articleColumnCrop,
     dropSlot,
     scrollVelocity,
     positionWrites,
@@ -2054,6 +2262,10 @@
     applyJobNameRule,
     isMissingRulesTable,
     ocrImageSize,
+    ocrReaderSize,
+    repairArticleToken,
+    articlesFromDigitPass,
+    applyDigitPass,
     imageSizeFromBytes,
     friendlyJobName
   };
