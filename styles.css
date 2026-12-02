@@ -71,12 +71,9 @@ button { cursor: pointer; }
 
 .top-actions {
   display: flex;
-  flex: 0 0 auto;
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
-  justify-content: flex-end;
-  max-width: 100%;
 }
 
 .top-link,
