@@ -1473,14 +1473,19 @@ input.is-uncertain {
 }
 
 .topbar .week-goal-compact {
-  display: none;
+  display: flex;
   margin: 0;
   padding: 0.05rem 0.4rem;
   min-width: 0;
 }
 
-@media (min-width: 780px) {
-  .topbar .week-goal-compact { display: flex; }
+.week-goal-compact .goal-short { display: none; }
+
+@media (max-width: 480px) {
+  .week-goal-compact .goal-long { display: none; }
+  .week-goal-compact .goal-short { display: inline; }
+  .week-goal-compact .week-goal-badge,
+  .week-goal-compact .week-goal-chip { display: none; }
 }
 
 .week-goal-compact .week-goal-row { gap: 0.3rem; }
