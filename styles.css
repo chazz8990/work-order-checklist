@@ -928,7 +928,7 @@ html.is-reordering body {
 
 .drag-handle.is-holding { color: var(--accent); }
 
-.drag-handle.is-holding svg { animation: grip-warm 350ms ease forwards; }
+.drag-handle.is-holding svg { animation: grip-warm 500ms ease forwards; }
 
 .drag-handle svg { display: block; fill: currentColor; pointer-events: none; }
 

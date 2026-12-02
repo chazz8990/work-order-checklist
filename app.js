@@ -2449,7 +2449,7 @@
   }
 
   function enableJobDrag(list, selector, onDrop) {
-    const HOLD_MS = 350;
+    const HOLD_MS = 500;
     const SLOP_PX = 10;
     list.addEventListener("pointerdown", (event) => {
       const handle = event.target.closest ? event.target.closest(".drag-handle") : null;
