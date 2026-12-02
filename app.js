@@ -3349,6 +3349,14 @@
     return url;
   }
 
+  function placePrivacyControls(fractions) {
+    const next = Logic.privacyFractions(fractions);
+    document.querySelectorAll(".privacy-handle").forEach((handle) => {
+      handle.style.left = (next.width * 100) + "%";
+      handle.style.top = (next.height * 100) + "%";
+    });
+  }
+
   function repaintPrivacyPreviews(fractions) {
     const images = document.querySelectorAll(".privacy-preview");
     privacySources.forEach((source, index) => {
@@ -3361,8 +3369,20 @@
     }
   }
 
+  function applyPrivacySize(fractions) {
+    const next = savePrivacyFractions(fractions);
+    placePrivacyControls(next);
+    repaintPrivacyPreviews(next);
+    return next;
+  }
+
+  function applyPrivacyStep(direction) {
+    applyPrivacySize(Logic.privacyStep(loadPrivacyFractions(), direction));
+  }
+
   function privacyPreview(urls) {
     const wrap = el("div", { class: "privacy-previews" });
+    const fractions = loadPrivacyFractions();
     (urls || []).forEach((url) => {
       const frame = el("div", { class: "privacy-frame" });
       const image = el("img", {
@@ -3370,7 +3390,6 @@
         src: url,
         alt: "Ticket photo with the customer area blocked"
       });
-      const fractions = loadPrivacyFractions();
       const handle = el("button", {
         type: "button",
         class: "privacy-handle",
@@ -3381,34 +3400,53 @@
       handle.addEventListener("pointerdown", (event) => {
         event.preventDefault();
         handle.setPointerCapture(event.pointerId);
+        const bounds = image.getBoundingClientRect();
+        const start = loadPrivacyFractions();
+        const originX = event.clientX;
+        const originY = event.clientY;
         function nextFrom(ev) {
-          const bounds = image.getBoundingClientRect();
           return Logic.privacyFractions({
-            width: (ev.clientX - bounds.left) / Math.max(1, bounds.width),
-            height: (ev.clientY - bounds.top) / Math.max(1, bounds.height)
+            width: start.width + (ev.clientX - originX) / Math.max(1, bounds.width),
+            height: start.height + (ev.clientY - originY) / Math.max(1, bounds.height)
           });
         }
         function move(ev) {
           const next = nextFrom(ev);
-          handle.style.left = (next.width * 100) + "%";
-          handle.style.top = (next.height * 100) + "%";
+          placePrivacyControls(next);
+          repaintPrivacyPreviews(next);
         }
         function up(ev) {
           handle.removeEventListener("pointermove", move);
           handle.removeEventListener("pointerup", up);
-          const next = savePrivacyFractions(nextFrom(ev));
-          move(ev);
-          repaintPrivacyPreviews(next);
+          handle.removeEventListener("pointercancel", up);
+          applyPrivacySize(nextFrom(ev));
         }
         handle.addEventListener("pointermove", move);
         handle.addEventListener("pointerup", up);
+        handle.addEventListener("pointercancel", up);
       });
       frame.append(image, handle);
       wrap.append(frame);
     });
+    wrap.append(el("div", { class: "privacy-size" }, [
+      el("button", {
+        type: "button",
+        class: "button-small privacy-step",
+        text: "\u2212",
+        "aria-label": "Shrink privacy block",
+        onclick: () => applyPrivacyStep(-1)
+      }),
+      el("button", {
+        type: "button",
+        class: "button-small privacy-step",
+        text: "+",
+        "aria-label": "Grow privacy block",
+        onclick: () => applyPrivacyStep(1)
+      })
+    ]));
     wrap.append(el("p", {
       class: "privacy-note",
-      text: "Customer details are blocked on this phone. Drag the corner to set the block. This phone remembers it."
+      text: "Customer details are blocked on this phone. The block stays in the top-left corner. Drag the corner, or use minus and plus, to resize it. This phone remembers the size."
     }));
     return wrap;
   }

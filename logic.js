@@ -2248,16 +2248,28 @@
     };
   }
 
+  function privacyClamp(value, fallback, min, max) {
+    const number = Number(value);
+    const raw = Number.isFinite(number) ? number : fallback;
+    const clamped = Math.min(max, Math.max(min, raw));
+    return Math.round(clamped * 100) / 100;
+  }
+
   function privacyFractions(saved) {
     const source = saved && typeof saved === "object" ? saved : {};
-    let width = Number(source.width);
-    let height = Number(source.height);
-    if (!Number.isFinite(width)) width = 0.55;
-    if (!Number.isFinite(height)) height = 0.28;
     return {
-      width: Math.min(0.62, Math.max(0.45, width)),
-      height: Math.min(0.34, Math.max(0.18, height))
+      width: privacyClamp(source.width, 0.55, 0.45, 0.62),
+      height: privacyClamp(source.height, 0.28, 0.18, 0.34)
     };
+  }
+
+  function privacyStep(saved, direction) {
+    const current = privacyFractions(saved);
+    const sign = Number(direction) < 0 ? -1 : 1;
+    return privacyFractions({
+      width: current.width + sign * 0.02,
+      height: current.height + sign * 0.02
+    });
   }
 
   function privacyBlock(width, height, saved) {
@@ -2464,6 +2476,7 @@
     redactionBoxes,
     visionToParsed,
     privacyFractions,
+    privacyStep,
     privacyBlock
   };
 });
