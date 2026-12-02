@@ -868,9 +868,82 @@ html.is-reordering body {
   overflow: visible;
 }
 
+.job.is-holding,
+.edit-job.is-holding {
+  background: color-mix(in srgb, var(--accent) 14%, white);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+@property --glow-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
 .job.is-lifted,
 .edit-job.is-lifted {
-  box-shadow: 0 12px 24px rgba(16, 32, 51, 0.28);
+  background: #fff;
+  border-color: var(--line);
+  border-radius: 14px;
+  outline: none;
+  box-shadow: 0 12px 22px rgba(16, 32, 51, 0.18);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.job.is-lifted::before,
+.edit-job.is-lifted::before,
+.job.is-lifted::after,
+.edit-job.is-lifted::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--glow-angle),
+    #ff6ea9,
+    #c084fc,
+    #60a5fa,
+    #fb923c,
+    #ff6ea9
+  );
+  animation: siri-edge 2.8s linear infinite;
+}
+
+.job.is-lifted::before,
+.edit-job.is-lifted::before,
+.job.is-lifted::after,
+.edit-job.is-lifted::after {
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+.job.is-lifted::before,
+.edit-job.is-lifted::before {
+  inset: -5px;
+  padding: 3px;
+  border-radius: 18px;
+  z-index: 4;
+}
+
+.job.is-lifted::after,
+.edit-job.is-lifted::after {
+  inset: -16px;
+  padding: 18px;
+  border-radius: 28px;
+  z-index: 3;
+  filter: blur(11px);
+  opacity: 0.95;
 }
 
 .is-sorting > .job:not(.is-lifted),
@@ -884,7 +957,7 @@ html.is-reordering body {
   position: absolute;
   right: 4px;
   top: 50%;
-  z-index: 2;
+  z-index: 5;
   margin: 0;
   transform: translateY(-50%);
 }
@@ -913,7 +986,7 @@ html.is-reordering body {
 
 .drag-handle.is-holding { color: var(--accent); }
 
-.drag-handle.is-holding svg { animation: grip-warm 1000ms ease forwards; }
+.drag-handle.is-holding svg { animation: grip-warm 500ms ease forwards; }
 
 .drag-handle svg { display: block; fill: currentColor; pointer-events: none; }
 
@@ -922,10 +995,18 @@ html.is-reordering body {
   to { opacity: 1; transform: scale(1); }
 }
 
+@keyframes siri-edge {
+  to { --glow-angle: 360deg; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .is-sorting > .job:not(.is-lifted),
   .is-sorting > .edit-job:not(.is-lifted),
-  .drag-handle.is-holding svg {
+  .drag-handle.is-holding svg,
+  .job.is-lifted::before,
+  .edit-job.is-lifted::before,
+  .job.is-lifted::after,
+  .edit-job.is-lifted::after {
     animation: none;
     transition: none;
   }
