@@ -170,7 +170,7 @@ Until Pages is enabled, the site is only the files in the repo. After it is enab
 
 The page loads `@supabase/supabase-js` 2.120.0 from `cdn.jsdelivr.net`. The shop network needs to allow that host. Photo reading also loads Tesseract.js from that host. Only the reader is downloaded. The photos are not.
 
-On a foldable phone the folded screen is one column. Unfolded portrait puts the ticket list above the open ticket. Unfolded landscape puts the list on one side and the open ticket on the other, with a gap on the hinge. Browsers that understand viewport segments use `horizontal-viewport-segments`, `vertical-viewport-segments`, and `env(viewport-segment-*)` so the gap matches the fold.
+The header and the page fill the width of the screen. On iPhone Duo the outer display's layout viewport is narrower than the glass because Safari keeps controls in a strip on the side. That strip is not a safe-area inset. The page draws under it so the slate bar and the cards meet the edge of the glass, and the header buttons stay in the tappable area. The fold is left alone.
 
 Sign out on a shared computer when the list is done. After the invites migration, new accounts come from **Invite someone**. **Forgot password?** sends the reset link.
 
@@ -180,11 +180,11 @@ Sign out on a shared computer when the list is done. After the invites migration
 node logic.test.js
 ```
 
-GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261202n`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
+GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261202o`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
 
 A ticket that is already **Completed** can be marked **RTI** on a chosen date. Its hours then count in that RTI week, and **Undo RTI** puts them back in the completed week.
 
-Each labor line has a drag handle on the right. Hold it and the row lifts under your finger. The other jobs slide aside, and the row drops into the new place when you let go. The new order is saved.
+Each labor line has a drag handle on the right, a slate tab with three grip lines. Hold it for two seconds. A blue and white glow builds, then a ripple crosses the row, and the card lifts. Moving more than about 10 pixels, or letting go early, cancels the hold so the page can scroll. The new order is saved in the `position` column.
 
 A job read from a photo can keep the fluids listed under it, such as **0W-20 synthetic: 5 qt**. Filters and other parts are left out. An oil change, coolant flush, transmission or CVT fluid, diff, transfer case, brake fluid, or power steering job always shows a **Fluids** pill, even when nothing is saved yet. Collapsed, the pill says **Fluids**. The list shows only after it is opened. Use **+ Add fluid** for the name, amount, and unit. Other jobs have a small **+ Fluids** link. Photos are not stored, so an older ticket cannot be filled from the database. **Add photo** on that ticket opens **Take photos** or **Choose photos** again, including after a miss, and fills fluids or missing jobs without duplicating a job. **Delete ticket** on the ticket screen asks first, then deletes that ticket and its jobs. Run `supabase/migrations/20261201230000_job_fluids.sql` before saving those lines. Until that column exists, saving fluids reports that they are not available yet.
 

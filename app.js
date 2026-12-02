@@ -38,6 +38,13 @@
   let dataGeneration = 0;
   let refreshSeq = 0;
   let started = false;
+  let dragSession = null;
+  let reorderDepth = 0;
+
+  document.addEventListener("touchmove", (event) => {
+    if (!dragSession || !dragSession.tracking) return;
+    event.preventDefault();
+  }, { passive: false });
 
   function el(tag, attrs, children) {
     const node = document.createElement(tag);
@@ -582,17 +589,116 @@
     };
   }
 
+  const THEME_BARS = {
+    slate: "#3A4654",
+    navy: "#0E2744",
+    charcoal: "#2C2C2C",
+    black: "#111111"
+  };
+
+  const THEME_CHOICES = [
+    { id: "navy", name: "Navy" },
+    { id: "charcoal", name: "Charcoal & orange" },
+    { id: "black", name: "Black & red" },
+    { id: "slate", name: "Slate & blue" }
+  ];
+
+  function currentTheme() {
+    const id = document.documentElement.getAttribute("data-theme") || "slate";
+    return THEME_BARS[id] ? id : "slate";
+  }
+
+  function applyTheme(id) {
+    if (!THEME_BARS[id]) id = "slate";
+    document.documentElement.setAttribute("data-theme", id);
+    try { localStorage.setItem("work-order-theme", id); } catch (error) { /* storage can be blocked */ }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", THEME_BARS[id]);
+  }
+
+  function themeMark(on) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 20 20");
+    svg.setAttribute("class", "theme-check" + (on ? " is-on" : ""));
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", "M4 10.5 8 14.5 16 6");
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "2.4");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.append(path);
+    return svg;
+  }
+
+  function themeChoices() {
+    const group = el("div", { class: "theme-menu", role: "group", "aria-label": "Color scheme" }, [
+      el("p", { class: "theme-label", text: "Color scheme" })
+    ]);
+    function paint() {
+      const current = currentTheme();
+      group.querySelectorAll(".theme-option").forEach((button) => {
+        const on = button.getAttribute("data-theme-id") === current;
+        button.classList.toggle("is-current", on);
+        button.setAttribute("aria-checked", on ? "true" : "false");
+        const mark = button.querySelector(".theme-check");
+        if (mark) mark.classList.toggle("is-on", on);
+      });
+    }
+    THEME_CHOICES.forEach((theme) => {
+      const button = el("button", {
+        type: "button",
+        class: "theme-option",
+        role: "menuitemradio",
+        "data-theme-id": theme.id
+      }, [
+        el("span", { class: "theme-swatch", "data-swatch": theme.id, "aria-hidden": "true" }),
+        el("span", { class: "theme-name", text: theme.name }),
+        themeMark(false)
+      ]);
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        applyTheme(theme.id);
+        paint();
+      });
+      group.append(button);
+    });
+    group.addEventListener("click", (event) => event.stopPropagation());
+    paint();
+    return group;
+  }
+
+  function applyRouteActive(bar) {
+    if (!bar) return;
+    const route = currentRoute();
+    bar.querySelectorAll(".is-active").forEach((node) => {
+      node.classList.remove("is-active");
+      node.removeAttribute("aria-current");
+    });
+    let current = null;
+    if (route.name === "history") current = bar.querySelector(".top-home");
+    else if (route.name === "new") current = bar.querySelector("[data-nav='add']");
+    else if (route.name === "invites") current = bar.querySelector(".menu-button");
+    if (!current) return;
+    current.classList.add("is-active");
+    current.setAttribute("aria-current", "page");
+  }
+
   let closeOpenMenu = function () {};
 
   function menuControl(items) {
     const panel = el("div", { class: "menu-panel", hidden: true, role: "menu" });
     items.forEach((item) => panel.append(item));
+    const onMenu = currentRoute().name === "invites";
     const button = el("button", {
       type: "button",
-      class: "top-button menu-button",
+      class: "top-button menu-button" + (onMenu ? " is-active" : ""),
       text: "Menu",
       "aria-haspopup": "true",
-      "aria-expanded": "false"
+      "aria-expanded": "false",
+      "aria-current": onMenu ? "page" : false
     });
     const wrap = el("div", { class: "menu" }, [button, panel]);
     function onOutside(event) {
@@ -607,11 +713,21 @@
       button.setAttribute("aria-expanded", "false");
       document.removeEventListener("click", onOutside);
       document.removeEventListener("keydown", onKey);
+      applyRouteActive(button.closest(".topbar"));
     }
     function open() {
       panel.hidden = false;
       panel.removeAttribute("hidden");
       button.setAttribute("aria-expanded", "true");
+      const bar = button.closest(".topbar");
+      if (bar) {
+        bar.querySelectorAll(".is-active").forEach((node) => {
+          node.classList.remove("is-active");
+          node.removeAttribute("aria-current");
+        });
+      }
+      button.classList.add("is-active");
+      button.setAttribute("aria-current", "page");
       document.addEventListener("click", onOutside);
       document.addEventListener("keydown", onKey);
     }
@@ -630,18 +746,28 @@
     closeOpenMenu = function () {};
     const signedIn = Boolean(state.session);
     const route = currentRoute();
+    const onHome = route.name === "history";
+    const onAdd = route.name === "new";
     const actions = [
-      el("a", { class: "top-link top-home", href: "#", text: "Home" })
+      el("a", {
+        class: "top-link top-home" + (onHome ? " is-active" : ""),
+        href: "#",
+        text: "Home",
+        "aria-current": onHome ? "page" : false
+      })
     ];
     if (signedIn && !state.passwordSetup) {
       actions.push(el("button", {
         type: "button",
-        class: "top-link",
+        class: "top-link" + (onAdd ? " is-active" : ""),
         text: "Add ticket",
+        "data-nav": "add",
+        "aria-current": onAdd ? "page" : false,
         onclick: () => startPagePicker(null)
       }));
     }
     const menuItems = [];
+    if (signedIn) menuItems.push(themeChoices());
     if (signedIn && !state.passwordSetup && route.name !== "invites") {
       menuItems.push(el("a", { href: "#invites", class: "top-link menu-item", role: "menuitem", text: "Invite someone" }));
     }
@@ -1895,51 +2021,67 @@
     const button = el("button", {
       type: "button",
       class: "drag-handle",
-      "aria-label": "Drag to reorder"
+      "aria-label": "Hold to move"
     });
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 14 20");
-    svg.setAttribute("width", "18");
-    svg.setAttribute("height", "28");
+    svg.setAttribute("viewBox", "0 0 24 18");
+    svg.setAttribute("width", "22");
+    svg.setAttribute("height", "16");
     svg.setAttribute("aria-hidden", "true");
-    [[3, 3], [10, 3], [3, 10], [10, 10], [3, 17], [10, 17]].forEach((point) => {
-      const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-      dot.setAttribute("cx", point[0]);
-      dot.setAttribute("cy", point[1]);
-      dot.setAttribute("r", "1.7");
-      svg.append(dot);
+    [3, 8, 13].forEach((y) => {
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      line.setAttribute("x", "4");
+      line.setAttribute("y", String(y));
+      line.setAttribute("width", "16");
+      line.setAttribute("height", "2.2");
+      line.setAttribute("rx", "1.1");
+      svg.append(line);
     });
     button.append(svg);
-    button.addEventListener("click", stopToggle);
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      stopToggle(event);
+    });
+    button.addEventListener("contextmenu", (event) => event.preventDefault());
     return button;
   }
 
   function enableJobDrag(list, selector, onDrop) {
+    const HOLD_MS = 2000;
+    const SLOP_PX = 10;
     list.addEventListener("pointerdown", (event) => {
       const handle = event.target.closest ? event.target.closest(".drag-handle") : null;
-      if (!handle || !list.contains(handle)) return;
+      if (!handle || !list.contains(handle) || dragSession) return;
       if (event.button != null && event.button !== 0) return;
       const row = handle.closest(selector);
       if (!row || state.saving) return;
-      event.preventDefault();
-      event.stopPropagation();
       const pointerId = event.pointerId;
-      try { handle.setPointerCapture(pointerId); } catch (error) { /* pointer capture is optional */ }
-      const rows = [...list.querySelectorAll(selector)];
-      const origin = rows.indexOf(row);
-      if (origin < 0 || rows.length < 2) return;
-      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const boxes = rows.map((item) => item.getBoundingClientRect());
-      const gap = boxes.length > 1 ? Math.max(0, boxes[1].top - (boxes[0].top + boxes[0].height)) : 0;
+      const startX = event.clientX;
       const startY = event.clientY;
-      const pane = list.closest(".pane");
-      const scrollNode = pane && pane.scrollHeight > pane.clientHeight + 4 ? pane : null;
-      const startScroll = scrollNode ? scrollNode.scrollTop : window.scrollY;
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let phase = "hold";
       let pointerY = startY;
-      let slot = origin;
-      let active = false;
-      let closed = false;
+      let slot = 0;
+      let rows = [];
+      let boxes = [];
+      let origin = -1;
+      let scrollNode = null;
+      let startScroll = 0;
       let frame = 0;
+      let holdTimer = 0;
+      let rippleTimer = 0;
+      let gap = 0;
+      const session = {
+        tracking: false,
+        finish(commit) { end(Boolean(commit) && phase === "track"); }
+      };
+      dragSession = session;
+      row.classList.add("is-holding");
+      handle.classList.add("is-holding");
+
+      function movedPast(ev) {
+        return Math.hypot(ev.clientX - startX, ev.clientY - startY) > SLOP_PX;
+      }
 
       function scrollNow() {
         return scrollNode ? scrollNode.scrollTop : window.scrollY;
@@ -1953,6 +2095,7 @@
       }
 
       function paint() {
+        if (!rows.length) return;
         const scrollDelta = scrollNow() - startScroll;
         const raise = reduced ? 0 : -6;
         let shift = (pointerY - startY) + scrollDelta + raise;
@@ -1988,51 +2131,28 @@
         });
       }
 
+      let liftedAt = 0;
+
       function tick() {
-        if (!active || closed) return;
+        if (phase !== "track") return;
+        const follow = reduced || (performance.now() - liftedAt) >= 280 || Math.abs(pointerY - startY) > 3;
         const edge = 64;
         let velocity = 0;
-        if (pointerY < edge) velocity = -Math.max(4, Math.round((edge - pointerY) / 4));
-        else if (pointerY > window.innerHeight - edge) velocity = Math.max(4, Math.round((pointerY - (window.innerHeight - edge)) / 4));
+        if (follow && pointerY < edge) velocity = -Math.max(4, Math.round((edge - pointerY) / 4));
+        else if (follow && pointerY > window.innerHeight - edge) velocity = Math.max(4, Math.round((pointerY - (window.innerHeight - edge)) / 4));
         if (velocity) {
           if (scrollNode) scrollNode.scrollTop += velocity;
           else window.scrollBy(0, velocity);
         }
-        paint();
+        if (follow) paint();
         frame = requestAnimationFrame(tick);
       }
 
-      function begin() {
-        if (active || closed) return;
-        active = true;
-        document.documentElement.classList.add("is-reordering");
-        list.classList.add("is-sorting");
-        row.classList.add("is-lifted");
-        if (!reduced && navigator.vibrate) {
-          try { navigator.vibrate(12); } catch (error) { /* haptics are optional */ }
-        }
-        rows.forEach((item) => {
-          if (item === row || reduced) item.style.transition = "none";
-          else item.style.transition = "transform 180ms ease";
-        });
-        frame = requestAnimationFrame(tick);
-      }
-
-      const hold = setTimeout(begin, 180);
-
-      function onMove(ev) {
-        if (closed || ev.pointerId !== pointerId) return;
-        pointerY = ev.clientY;
-        if (!active && Math.abs(pointerY - startY) >= 10) begin();
-        if (active) {
-          ev.preventDefault();
-          paint();
-        }
-      }
-
-      function clearMotion() {
+      function cleanupMotion() {
         list.classList.remove("is-sorting");
-        row.classList.remove("is-lifted");
+        row.classList.remove("is-holding", "is-rippling", "is-lifted");
+        handle.classList.remove("is-holding", "is-dragging");
+        document.documentElement.classList.remove("is-reordering");
         rows.forEach((item) => {
           item.style.transform = "";
           item.style.transition = "";
@@ -2040,25 +2160,27 @@
       }
 
       function detach() {
-        clearTimeout(hold);
+        clearTimeout(holdTimer);
+        clearTimeout(rippleTimer);
         cancelAnimationFrame(frame);
-        document.documentElement.classList.remove("is-reordering");
         window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", finish);
-        window.removeEventListener("pointercancel", cancel);
-        window.removeEventListener("touchmove", onTouchMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        handle.removeEventListener("lostpointercapture", onLost);
+        try { handle.releasePointerCapture(pointerId); } catch (error) { /* capture is optional */ }
+        if (dragSession === session) dragSession = null;
       }
 
       function settle() {
         const first = row.getBoundingClientRect();
-        clearMotion();
+        cleanupMotion();
         const sequence = order();
         sequence.forEach((index) => list.append(rows[index]));
-        if (slot === origin) return;
+        if (slot === origin || typeof onDrop !== "function") return;
         const last = row.getBoundingClientRect();
         const dy = first.top - last.top;
         if (reduced || Math.abs(dy) < 1) {
-          if (typeof onDrop === "function") onDrop();
+          onDrop();
           return;
         }
         row.style.transition = "none";
@@ -2071,37 +2193,115 @@
           if (settled) return;
           settled = true;
           row.style.transition = "";
-          if (typeof onDrop === "function") onDrop();
+          onDrop();
         };
         row.addEventListener("transitionend", done, { once: true });
         setTimeout(done, 240);
       }
 
-      function finish(ev) {
-        if (closed || (ev && ev.pointerId !== pointerId)) return;
-        closed = true;
+      function end(commit) {
+        if (phase === "done") return;
+        const wasTracking = phase === "track";
+        phase = "done";
+        session.tracking = false;
         detach();
-        if (!active) return;
-        settle();
+        if (wasTracking && commit) settle();
+        else cleanupMotion();
       }
 
-      function cancel(ev) {
-        if (closed || (ev && ev.pointerId !== pointerId)) return;
-        closed = true;
-        detach();
-        clearMotion();
+      function onMove(ev) {
+        if (phase === "done" || ev.pointerId !== pointerId) return;
+        if (phase === "hold") {
+          if (movedPast(ev)) end(false);
+          return;
+        }
+        pointerY = ev.clientY;
+        if (phase === "track") {
+          ev.preventDefault();
+          paint();
+        }
       }
 
-      function onTouchMove(ev) {
-        if (!active || closed) return;
-        ev.preventDefault();
+      function onUp(ev) {
+        if (phase === "done" || ev.pointerId !== pointerId) return;
+        end(phase === "track");
       }
 
+      function onCancel(ev) {
+        if (phase === "done" || (ev && ev.pointerId !== pointerId)) return;
+        end(phase === "track");
+      }
+
+      function onLost(ev) {
+        if (phase === "done" || (ev && ev.pointerId !== pointerId)) return;
+        end(phase === "track");
+      }
+
+      function findScrollParent(node) {
+        let current = node.parentElement;
+        while (current && current !== document.documentElement) {
+          const style = getComputedStyle(current);
+          const overflow = style.overflowY;
+          if ((overflow === "auto" || overflow === "scroll" || overflow === "overlay") && current.scrollHeight > current.clientHeight + 4) {
+            return current;
+          }
+          current = current.parentElement;
+        }
+        return null;
+      }
+
+      function beginTrack() {
+        if (phase === "done" || phase === "track") return;
+        phase = "track";
+        session.tracking = true;
+        row.classList.remove("is-holding", "is-rippling");
+        handle.classList.remove("is-holding");
+        row.classList.add("is-lifted");
+        handle.classList.add("is-dragging");
+        document.documentElement.classList.add("is-reordering");
+        list.classList.add("is-sorting");
+        try { handle.setPointerCapture(pointerId); } catch (error) { /* pointer capture is optional */ }
+        if (!reduced && navigator.vibrate) {
+          try { navigator.vibrate(18); } catch (error) { /* haptics are optional */ }
+        }
+        rows = [...list.querySelectorAll(selector)].filter((item) => item.isConnected);
+        origin = rows.indexOf(row);
+        if (origin < 0 || rows.length < 2) {
+          end(false);
+          return;
+        }
+        boxes = rows.map((item) => item.getBoundingClientRect());
+        gap = boxes.length > 1 ? Math.max(0, boxes[1].top - (boxes[0].top + boxes[0].height)) : 0;
+        scrollNode = findScrollParent(list);
+        startScroll = scrollNow();
+        slot = origin;
+        liftedAt = performance.now();
+        rows.forEach((item) => {
+          if (item === row || reduced) item.style.transition = "none";
+          else item.style.transition = "transform 180ms ease";
+        });
+        frame = requestAnimationFrame(tick);
+      }
+
+      function arm() {
+        if (phase !== "hold") return;
+        if (reduced) {
+          beginTrack();
+          return;
+        }
+        phase = "ripple";
+        row.classList.remove("is-holding");
+        handle.classList.remove("is-holding");
+        row.classList.add("is-rippling");
+        rippleTimer = setTimeout(beginTrack, 480);
+      }
+
+      holdTimer = setTimeout(arm, HOLD_MS);
       window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", finish);
-      window.addEventListener("pointercancel", cancel);
-      window.addEventListener("touchmove", onTouchMove, { passive: false });
-    }, { passive: false });
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+      handle.addEventListener("lostpointercapture", onLost);
+    });
   }
 
   async function saveJobOrder(ticket, list) {
@@ -2111,6 +2311,8 @@
     const snapshot = ticket.jobs.slice();
     const byId = new Map(ticket.jobs.map((job) => [job.id, job]));
     ticket.jobs = orderedIds.map((id) => byId.get(id)).filter(Boolean);
+    reorderDepth += 1;
+    noteLocalEdit();
     state.saving = true;
     setStatus("Saving…");
     try {
@@ -2127,6 +2329,9 @@
       setStatus("");
       setError(error.message || "Could not save the order.");
       render();
+    } finally {
+      reorderDepth -= 1;
+      noteLocalEdit();
     }
   }
 
@@ -3090,8 +3295,6 @@
   }
 
   function screenMode() {
-    if (window.matchMedia("(horizontal-viewport-segments: 2)").matches) return "columns";
-    if (window.matchMedia("(vertical-viewport-segments: 2) and (horizontal-viewport-segments: 1)").matches) return "rows";
     const width = window.innerWidth;
     const height = window.innerHeight;
     if (width >= 1000 && width > height) return "columns";
@@ -3120,6 +3323,7 @@
   }
 
   function render(options) {
+    if (dragSession) dragSession.finish(false);
     const route = currentRoute();
     const mode = screenMode();
     document.documentElement.dataset.screen = mode;
@@ -3148,7 +3352,8 @@
   }
 
   async function refresh() {
-    if (!state.session || state.passwordSetup) return;
+    if (!state.session || state.passwordSetup || reorderDepth > 0) return;
+    if (dragSession && dragSession.tracking) return;
     const genAtStart = dataGeneration;
     const seq = ++refreshSeq;
     const firstLoad = state.tickets.length === 0;
@@ -3202,9 +3407,27 @@
   }
 
   function onVisible() {
-    if (document.visibilityState !== "visible") return;
-    if (!state.session || state.editing || state.passwordSetup) return;
+    if (document.visibilityState === "hidden") {
+      if (dragSession) dragSession.finish(dragSession.tracking);
+      return;
+    }
+    if (!state.session || state.editing || state.passwordSetup || reorderDepth > 0) return;
     refresh();
+  }
+
+  function sideBandWidth() {
+    const ua = navigator.userAgent || "";
+    if (!/iPhone/.test(ua) || navigator.maxTouchPoints < 1) return 0;
+    if (window.visualViewport && window.visualViewport.scale > 1.01) return 0;
+    const gap = Math.round(screen.width - window.innerWidth);
+    if (gap < 40 || gap > 200) return 0;
+    return gap;
+  }
+
+  function applySideBand() {
+    const gap = sideBandWidth();
+    document.documentElement.style.setProperty("--side-band", gap + "px");
+    document.documentElement.classList.toggle("has-side-band", gap > 0);
   }
 
   async function resolveInvite() {
@@ -3558,8 +3781,13 @@
     if (Logic.needsPasswordSetup(authCallback, "")) state.passwordSetup = true;
     window.addEventListener("hashchange", onHashChange);
     document.addEventListener("visibilitychange", onVisible);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", applySideBand);
+    }
     let lastScreen = screenMode();
+    applySideBand();
     window.addEventListener("resize", () => {
+      applySideBand();
       syncTopbarHeight();
       const next = screenMode();
       if (next === lastScreen) return;
