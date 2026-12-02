@@ -180,10 +180,17 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261202p/);
-assert.match(index, /logic\.js\?v=20261202p/);
-assert.match(index, /app\.js\?v=20261202p/);
-assert.match(index, /styles\.css\?v=20261202p/);
+assert.match(index, /config\.js\?v=20261202q/);
+assert.match(index, /logic\.js\?v=20261202q/);
+assert.match(index, /app\.js\?v=20261202q/);
+assert.match(index, /styles\.css\?v=20261202q/);
+assert.match(app, /function goHome\(\)/);
+assert.match(app, /let goalCountdown = false/);
+assert.match(app, /Flagged this week/);
+assert.match(app, /aria-pressed/);
+assert.doesNotMatch(app, /to Boost/);
+assert.match(app, /class: "brand-mark"/);
+assert.match(app, /if \(finished\) goHome\(\)/);
 assert.match(index, /Content-Security-Policy/);
 assert.match(index, /cdn\.jsdelivr\.net/);
 assert.doesNotMatch(app, /innerHTML/);
@@ -191,6 +198,10 @@ assert.match(app, /Personal tool, not affiliated with Firestone/);
 assert.match(app, /Photos are read on this phone and are not saved or uploaded/);
 assert.match(app, /Could not save that ticket\. Open the list if it is already there\./);
 const styles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
+assert.match(styles, /\.brand-mark \{\s*width: 28px;/);
+assert.match(styles, /\.topbar \{\s*position: fixed;/);
+assert.match(styles, /overscroll-behavior-y:\s*none/);
+assert.match(styles, /html \{ background: var\(--bar\); \}/);
 assert.match(styles, /width: min\(52rem, calc\(100% - 2rem\)\)/);
 assert.match(styles, /padding-left: env\(safe-area-inset-left, 0px\)/);
 assert.match(styles, /\.top-actions \{\s*display: flex;\s*flex-wrap: wrap;\s*gap: 0\.35rem;\s*align-items: center;\s*\}/);
@@ -1043,6 +1054,79 @@ assert.strictEqual(logic.ticketList(completedThenRti), "completed");
 assert.strictEqual(logic.groupRtiByPayWeek([completedThenRti]).length, 0);
 assert.strictEqual(logic.groupCompletedByPayWeek([completedThenRti])[0].label, "Week of Nov 30 \u2013 Dec 5, 2026");
 assert.strictEqual(logic.groupCompletedByPayWeek([completedThenRti])[0].totalTenths, 21);
+
+const weekNow = logic.chicagoNoon("2026-12-03");
+const weekPaid = logic.weekHours([
+  finishedSaturday,
+  rtiSaturday,
+  rtiSunday,
+  waiting,
+  stillOpen
+], weekNow);
+assert.strictEqual(weekPaid.sunday, "2026-11-29");
+assert.strictEqual(weekPaid.paidTenths, 21 + 18);
+assert.strictEqual(weekPaid.openTenths, logic.openTenths([finishedSaturday, rtiSaturday, rtiSunday, waiting, stillOpen]));
+const weekOther = logic.weekHours([rtiSunday, finishedSaturday], logic.chicagoNoon("2026-12-06"));
+assert.strictEqual(weekOther.paidTenths, 12);
+assert.strictEqual(weekOther.openTenths, 0);
+const underGoal = logic.goalStatus(124, 40);
+assert.strictEqual(underGoal.boosted, false);
+assert.strictEqual(underGoal.overTenths, 0);
+assert.strictEqual(underGoal.fill, 124 / 400);
+const atGoal = logic.goalStatus(400, 40);
+assert.strictEqual(atGoal.boosted, true);
+assert.strictEqual(atGoal.tier.name, "Boosted");
+assert.strictEqual(atGoal.overTenths, 0);
+assert.strictEqual(atGoal.fill, 1);
+const overGoal = logic.goalStatus(455, 40);
+assert.strictEqual(overGoal.boosted, true);
+assert.strictEqual(overGoal.overTenths, 55);
+assert.strictEqual(logic.formatHours(overGoal.overTenths), "5.5");
+assert.strictEqual(overGoal.fill, 1);
+assert.strictEqual(logic.goalStatus(420, 40).tier.name, "Boosted");
+assert.strictEqual(logic.goalStatus(420, 40).next.short, "Supercharged");
+assert.strictEqual(logic.goalStatus(420, 40).remainTenths, 30);
+assert.strictEqual(logic.formatHours(logic.goalStatus(335, 40).remainTenths), "6.5");
+assert.strictEqual(logic.goalStatus(470, 40).tier.name, "Supercharged");
+assert.strictEqual(logic.goalStatus(470, 40).next.name, "Overdrive");
+assert.strictEqual(logic.goalStatus(520, 40).tier.name, "Overdrive");
+assert.strictEqual(logic.goalStatus(520, 40).next, null);
+assert.strictEqual(logic.goalStatus(399, 40).tier, null);
+
+function flaggedWeek(sunday, tenths) {
+  return {
+    date: sunday,
+    vehicle: "Week car",
+    completedAt: logic.chicagoNoon(sunday),
+    rtiAt: null,
+    pausedAt: null,
+    jobs: [{ tenths: tenths, checked: true }]
+  };
+}
+const streakNow = logic.chicagoNoon("2026-12-03");
+const streakTickets = [
+  flaggedWeek("2026-11-29", 420),
+  flaggedWeek("2026-11-22", 450),
+  flaggedWeek("2026-11-15", 200),
+  flaggedWeek("2026-11-08", 500)
+];
+assert.strictEqual(logic.goalStreak(streakTickets, 40, streakNow), 2);
+assert.strictEqual(logic.goalStreak([flaggedWeek("2026-11-22", 450), flaggedWeek("2026-11-15", 500)], 40, streakNow), 2);
+assert.strictEqual(logic.goalRecord(streakTickets, streakNow).bestTenths, 500);
+assert.strictEqual(logic.goalRecord(streakTickets, streakNow).newRecord, false);
+const recordTickets = streakTickets.concat([flaggedWeek("2026-11-29", 80)]);
+assert.strictEqual(logic.goalReport(recordTickets, 40, streakNow).paidTenths, 500);
+assert.strictEqual(logic.goalReport(recordTickets, 40, streakNow).newRecord, false);
+const beaten = [
+  flaggedWeek("2026-11-29", 530),
+  flaggedWeek("2026-11-22", 450)
+];
+const beatenReport = logic.goalReport(beaten, 40, streakNow);
+assert.strictEqual(beatenReport.tier.name, "Overdrive");
+assert.strictEqual(beatenReport.newRecord, true);
+assert.strictEqual(beatenReport.bestTenths, 530);
+assert.strictEqual(beatenReport.streak, 2);
+assert.strictEqual(logic.formatHours(beatenReport.overTenths), "13.0");
 
 const pauseSql = fs.readFileSync(path.join(root, "supabase/migrations/20261201220000_pause_rti.sql"), "utf8");
 assert.match(pauseSql, /add column if not exists paused_at timestamptz/);

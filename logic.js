@@ -252,6 +252,115 @@
     return tenthsIn(tickets, "waiting");
   }
 
+  function weekHours(tickets, now) {
+    const week = payWeekForInstant(now || new Date());
+    let paidTenths = 0;
+    (tickets || []).forEach((ticket) => {
+      const credit = creditOf(ticket);
+      if (!credit || !week || credit.week.sunday !== week.sunday) return;
+      paidTenths += ticketTenths(ticket);
+    });
+    return {
+      sunday: week ? week.sunday : "",
+      label: week ? week.label : "",
+      paidTenths: paidTenths,
+      openTenths: openTenths(tickets)
+    };
+  }
+
+  function goalTiers(goalTenths) {
+    return [
+      { id: "boost", name: "Boosted", short: "Boost", tenths: goalTenths },
+      { id: "super", name: "Supercharged", short: "Supercharged", tenths: goalTenths + 50 },
+      { id: "over", name: "Overdrive", short: "Overdrive", tenths: goalTenths + 100 }
+    ];
+  }
+
+  function goalStatus(paidTenths, goalHours) {
+    const goalTenths = toTenths(goalHours);
+    const tiers = goalTiers(goalTenths);
+    let tier = null;
+    tiers.forEach((item) => {
+      if (paidTenths >= item.tenths) tier = item;
+    });
+    const next = tiers.find((item) => paidTenths < item.tenths) || null;
+    const remainTenths = next ? next.tenths - paidTenths : 0;
+    const overTenths = paidTenths - goalTenths;
+    return {
+      goalTenths: goalTenths,
+      paidTenths: paidTenths,
+      overTenths: overTenths > 0 ? overTenths : 0,
+      boosted: Boolean(tier),
+      tier: tier,
+      next: next,
+      remainTenths: remainTenths,
+      fill: goalTenths > 0 ? Math.max(0, Math.min(1, paidTenths / goalTenths)) : 0
+    };
+  }
+
+  function goalStreak(tickets, goalHours, now) {
+    const hours = weekHours(tickets, now);
+    if (!hours.sunday) return 0;
+    const goalTenths = toTenths(goalHours);
+    const bySunday = new Map(paidWeeks(tickets).map((week) => [week.sunday, week.paidTenths]));
+    let streak = 0;
+    let cursor = hours.sunday;
+    if ((bySunday.get(cursor) || 0) >= goalTenths) {
+      streak = 1;
+      cursor = addDays(cursor, -7);
+    } else {
+      cursor = addDays(cursor, -7);
+    }
+    let guard = 0;
+    while (cursor && guard < 104) {
+      if ((bySunday.get(cursor) || 0) < goalTenths) break;
+      streak += 1;
+      cursor = addDays(cursor, -7);
+      guard += 1;
+    }
+    return streak;
+  }
+
+  function goalRecord(tickets, now) {
+    const hours = weekHours(tickets, now);
+    const weeks = paidWeeks(tickets);
+    let bestTenths = hours.paidTenths;
+    let earlier = 0;
+    let hadEarlier = false;
+    weeks.forEach((week) => {
+      if (week.paidTenths > bestTenths) bestTenths = week.paidTenths;
+      if (week.sunday !== hours.sunday) {
+        hadEarlier = true;
+        if (week.paidTenths > earlier) earlier = week.paidTenths;
+      }
+    });
+    return {
+      bestTenths: bestTenths,
+      newRecord: hadEarlier && hours.paidTenths > earlier
+    };
+  }
+
+  function goalReport(tickets, goalHours, now) {
+    const hours = weekHours(tickets, now);
+    const status = goalStatus(hours.paidTenths, goalHours);
+    const record = goalRecord(tickets, now);
+    return {
+      sunday: hours.sunday,
+      label: hours.label,
+      paidTenths: hours.paidTenths,
+      openTenths: hours.openTenths,
+      goalTenths: status.goalTenths,
+      overTenths: status.overTenths,
+      tier: status.tier,
+      next: status.next,
+      remainTenths: status.remainTenths,
+      fill: status.fill,
+      streak: goalStreak(tickets, goalHours, now),
+      bestTenths: record.bestTenths,
+      newRecord: record.newRecord
+    };
+  }
+
   function paidWeeks(tickets) {
     const bySunday = new Map();
     (tickets || []).forEach((ticket) => {
@@ -1881,6 +1990,11 @@
     ticketList,
     statusLabel,
     paidWeeks,
+    weekHours,
+    goalStatus,
+    goalStreak,
+    goalRecord,
+    goalReport,
     groupCompletedByPayWeek,
     groupRtiByPayWeek,
     configProblem,

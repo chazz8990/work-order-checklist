@@ -40,6 +40,7 @@
   let started = false;
   let dragSession = null;
   let reorderDepth = 0;
+  let goalCountdown = false;
 
   document.addEventListener("touchmove", (event) => {
     if (!dragSession || !dragSession.tracking) return;
@@ -767,7 +768,10 @@
       }));
     }
     const menuItems = [];
-    if (signedIn) menuItems.push(themeChoices());
+    if (signedIn) {
+      menuItems.push(goalMenu());
+      menuItems.push(themeChoices());
+    }
     if (signedIn && !state.passwordSetup && route.name !== "invites") {
       menuItems.push(el("a", { href: "#invites", class: "top-link menu-item", role: "menuitem", text: "Invite someone" }));
     }
@@ -782,7 +786,11 @@
     }
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
-      el("a", { class: "brand", href: "#", text: "Work orders" }),
+      el("a", { class: "brand", href: "#" }, [
+        el("img", { class: "brand-mark", src: "icon.svg", alt: "", width: "28", height: "28" }),
+        "Work orders"
+      ]),
+      signedIn ? weekGoalCard(true) : null,
       el("div", { class: "top-actions" }, actions)
     ]);
   }
@@ -1105,11 +1113,221 @@
     ]);
   }
 
+  function goalStorageKey() {
+    const user = state.session && state.session.user;
+    return "work-order-week-goal:" + (user && user.id ? user.id : "local");
+  }
+
+  function readGoalHours() {
+    let raw = "";
+    try { raw = localStorage.getItem(goalStorageKey()) || ""; } catch (error) { raw = ""; }
+    const value = Number(raw);
+    if (!raw || !Number.isFinite(value) || value < 1 || value > 80) return 40;
+    return Math.round(value * 10) / 10;
+  }
+
+  function writeGoalHours(raw) {
+    const value = Math.round(Number(raw) * 10) / 10;
+    const hours = Number.isFinite(value) && value >= 1 && value <= 80 ? value : readGoalHours();
+    try { localStorage.setItem(goalStorageKey(), String(hours)); } catch (error) { /* storage can be blocked */ }
+    document.querySelectorAll("[data-week-goal]").forEach((node) => {
+      paintWeekGoal(node, node.classList.contains("week-goal-compact"));
+    });
+    return hours;
+  }
+
+  function goalMenu() {
+    const input = el("input", {
+      class: "goal-input",
+      type: "number",
+      inputmode: "decimal",
+      min: "1",
+      max: "80",
+      step: "0.1",
+      value: String(readGoalHours()),
+      "aria-label": "Week goal hours"
+    });
+    input.addEventListener("click", (event) => event.stopPropagation());
+    input.addEventListener("change", () => {
+      input.value = String(writeGoalHours(input.value));
+    });
+    const group = el("label", { class: "goal-field" }, [
+      el("span", { class: "theme-label", text: "Week goal" }),
+      el("span", { class: "goal-edit" }, [input, el("span", { text: "hrs" })])
+    ]);
+    group.addEventListener("click", (event) => event.stopPropagation());
+    return group;
+  }
+
+  function boltIcon() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("class", "goal-bolt");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", "M13 2 4 14h6.5L10 22l10-14h-6.5L13 2z");
+    path.setAttribute("fill", "currentColor");
+    svg.append(path);
+    return svg;
+  }
+
+  function weekGoalModel() {
+    const hours = Logic.weekHours(state.tickets, new Date());
+    const goal = readGoalHours();
+    const status = Logic.goalStatus(hours.paidTenths, goal);
+    return { hours: hours, goal: goal, status: status };
+  }
+
+  function flameIcon() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("class", "goal-flame");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", "M12 2s5 4.2 5 9a5 5 0 0 1-10 0c0-1.6.7-3 1.6-4.2C9 8.6 10 10 10 10s1.2-2.4 2-8z");
+    path.setAttribute("fill", "currentColor");
+    svg.append(path);
+    return svg;
+  }
+
+  function celebrateTier(sunday, tier) {
+    if (!tier || !sunday) return false;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+    const key = "work-order-tier:" + sunday + ":" + tier.id;
+    try {
+      if (sessionStorage.getItem(key)) return false;
+      sessionStorage.setItem(key, "1");
+    } catch (error) {
+      return false;
+    }
+    if (navigator.vibrate) {
+      try { navigator.vibrate([18, 40, 18]); } catch (error) { /* haptics are optional */ }
+    }
+    return true;
+  }
+
+  function confettiBurst() {
+    const burst = el("div", { class: "goal-confetti", "aria-hidden": "true" });
+    for (let i = 0; i < 14; i += 1) {
+      const bit = el("span", {});
+      bit.style.setProperty("--i", String(i));
+      burst.append(bit);
+    }
+    return burst;
+  }
+
+  function toggleGoalCountdown() {
+    goalCountdown = !goalCountdown;
+    document.querySelectorAll("[data-week-goal]").forEach((node) => {
+      paintWeekGoal(node, node.classList.contains("week-goal-compact"));
+    });
+  }
+
+  function goalFace(model, compact, countdown) {
+    const paid = Logic.formatHours(model.hours.paidTenths);
+    const open = Logic.formatHours(model.hours.openTenths);
+    const status = model.status;
+    const tierName = status.tier ? status.tier.name : "";
+    if (countdown) {
+      const line = status.next
+        ? Logic.formatHours(status.remainTenths) + " hrs to " + (status.tier ? status.next.name : "40")
+        : tierName;
+      return el("div", { class: "week-goal-face week-goal-back" }, [
+        el("p", { class: "week-goal-kicker", text: "Countdown" }),
+        el("strong", { text: line })
+      ]);
+    }
+    const fill = el("div", { class: "week-goal-fill" });
+    fill.style.width = (status.fill * 100) + "%";
+    const kids = [
+      el("div", { class: "week-goal-row" }, [
+        el("span", { text: compact ? "Flagged" : "Flagged this week" }),
+        el("strong", { text: paid + " hrs" })
+      ]),
+      el("div", { class: "week-goal-track", "aria-hidden": "true" }, [fill])
+    ];
+    if (status.tier) kids.push(el("span", { class: "week-goal-badge", text: tierName }));
+    if (status.overTenths > 0) {
+      kids.push(el("span", { class: "week-goal-chip", text: "+" + Logic.formatHours(status.overTenths) + " over" }));
+    }
+    if (!compact && model.report.streak > 0) {
+      const count = model.report.streak;
+      kids.push(el("p", { class: "week-goal-meta" }, [
+        flameIcon(),
+        el("span", { text: count + (count === 1 ? "-week streak" : "-week streak") })
+      ]));
+    }
+    if (!compact) {
+      const best = el("p", { class: "week-goal-meta", text: "Best week " + Logic.formatHours(model.report.bestTenths) + " hrs" });
+      if (model.report.newRecord) best.append(el("span", { class: "week-goal-record", text: "New record!" }));
+      kids.push(best);
+      kids.push(el("p", { class: "week-goal-open", text: "+" + open + " open" }));
+    }
+    return el("div", { class: "week-goal-face week-goal-front" }, kids);
+  }
+
+  function paintWeekGoal(node, compact) {
+    const hours = Logic.weekHours(state.tickets, new Date());
+    const goal = readGoalHours();
+    const status = Logic.goalStatus(hours.paidTenths, goal);
+    const report = Logic.goalReport(state.tickets, goal, new Date());
+    const model = { hours: hours, goal: goal, status: status, report: report };
+    const tier = status.tier;
+    const celebrate = celebrateTier(hours.sunday, tier);
+    node.classList.toggle("is-boosted", Boolean(tier));
+    node.classList.toggle("is-tier-boost", tier && tier.id === "boost");
+    node.classList.toggle("is-tier-super", tier && tier.id === "super");
+    node.classList.toggle("is-tier-over", tier && tier.id === "over");
+    node.classList.toggle("is-countdown", goalCountdown);
+    node.classList.toggle("is-celebrate", celebrate);
+    node.classList.toggle("week-goal-compact", compact);
+    const paid = Logic.formatHours(hours.paidTenths);
+    const label = goalCountdown
+      ? "Countdown. " + (status.next
+        ? Logic.formatHours(status.remainTenths) + " hours to " + (tier ? status.next.name : "40")
+        : (tier ? tier.name : "Flagged this week"))
+      : "Flagged this week: " + paid + " hrs";
+    node.setAttribute("role", "button");
+    node.setAttribute("tabindex", "0");
+    node.setAttribute("aria-pressed", goalCountdown ? "true" : "false");
+    node.setAttribute("aria-label", label + ". Tap to " + (goalCountdown ? "show the total." : "show the countdown."));
+    const front = goalFace(model, compact, false);
+    const back = goalFace(model, compact, true);
+    front.setAttribute("aria-hidden", goalCountdown ? "true" : "false");
+    back.setAttribute("aria-hidden", goalCountdown ? "false" : "true");
+    const faces = el("div", { class: "week-goal-flip" }, [front, back]);
+    const kids = [faces];
+    if (celebrate) kids.push(confettiBurst());
+    node.replaceChildren(...kids);
+    if (celebrate) {
+      window.setTimeout(() => node.classList.remove("is-celebrate"), 900);
+    }
+  }
+
+  function weekGoalCard(compact) {
+    const node = el("div", {
+      class: "week-goal" + (compact ? " week-goal-compact" : ""),
+      "data-week-goal": compact ? "compact" : "home"
+    });
+    node.addEventListener("click", (event) => {
+      event.preventDefault();
+      toggleGoalCountdown();
+    });
+    node.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      toggleGoalCountdown();
+    });
+    paintWeekGoal(node, compact);
+    return node;
+  }
+
   function historyBlocks() {
     const blocks = [
       el("div", { class: "page-head" }, [
         el("h1", { text: "Tickets" })
-      ])
+      ]),
+      weekGoalCard(false)
     ];
     if (!state.tickets.length) {
       blocks.push(el("p", { text: "No tickets yet." }));
@@ -1181,6 +1399,14 @@
   function drawHistory() {
     document.title = "Work orders";
     return shell(historyBlocks());
+  }
+
+  function goHome() {
+    if (location.hash && location.hash !== "#") {
+      location.hash = "";
+      return;
+    }
+    render();
   }
 
   function allJobsChecked(ticket) {
@@ -1265,7 +1491,11 @@
       { id: "later", label: "Not now", secondary: true }
     ]);
     const now = new Date().toISOString();
-    if (choice === "complete") await persistFlags(ticket, { completedAt: now });
+    if (choice === "complete") {
+      const finished = await persistFlags(ticket, { completedAt: now });
+      if (finished) goHome();
+      return;
+    }
     if (choice === "waiting") await persistFlags(ticket, { pausedAt: now });
     if (choice === "rti") await persistFlags(ticket, { rtiAt: now });
   }
@@ -1397,7 +1627,7 @@
     }
     if (saved && finishing && allJobsChecked(ticket) && Logic.ticketList(ticket) === "open") {
       await offerFinish(ticket);
-      render();
+      if (currentRoute().name === "ticket") render();
     } else if (saved && !next) {
       render();
     }
@@ -1823,7 +2053,7 @@
       if (finishing && allJobsChecked(ticket) && Logic.ticketList(ticket) === "open") {
         await offerFinish(ticket);
       }
-      render();
+      if (currentRoute().name === "ticket") render();
     } catch (error) {
       state.saving = false;
       setStatus("");
@@ -1884,7 +2114,8 @@
         const fields = typeof build === "function" ? build() : build;
         const ok = await persistFlags(ticket, fields);
         state.saving = false;
-        if (ok) render();
+        if (ok && fields && fields.completedAt && !fields.pausedAt && !fields.rtiAt) goHome();
+        else if (ok) render();
       }
     });
   }
