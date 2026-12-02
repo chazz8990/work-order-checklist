@@ -3346,10 +3346,13 @@
     const copy = cloneCanvas(source);
     const context = copy.getContext("2d", { alpha: false });
     if (context) paintPrivacyBlock(context, Logic.privacyBlock(copy.width, copy.height, fractions));
-    const url = copy.toDataURL("image/jpeg", 0.72);
-    copy.width = 0;
-    copy.height = 0;
-    return url;
+    return new Promise((resolve) => {
+      copy.toBlob((blob) => {
+        copy.width = 0;
+        copy.height = 0;
+        resolve(blob ? URL.createObjectURL(blob) : "");
+      }, "image/jpeg", 0.85);
+    });
   }
 
   function placePrivacyControls(fractions) {
@@ -3365,11 +3368,18 @@
     privacySources.forEach((source, index) => {
       const image = images[index];
       if (!image || !source || !source.width) return;
-      image.src = blockedPreviewUrl(source, fractions);
+      blockedPreviewUrl(source, fractions).then((url) => {
+        if (!url || !image.isConnected) {
+          if (url) URL.revokeObjectURL(url);
+          return;
+        }
+        const previous = image.src;
+        image.src = url;
+        if (previous.indexOf("blob:") === 0) URL.revokeObjectURL(previous);
+        if (state.privacyGate) state.privacyGate.previewUrl = url;
+        if (state.photoReview && state.photoReview.previews) state.photoReview.previews[index] = url;
+      });
     });
-    if (state.photoReview) {
-      state.photoReview.previews = Array.from(images).map((image) => image.src);
-    }
   }
 
   function applyPrivacySize(fractions) {
@@ -3454,13 +3464,35 @@
     return wrap;
   }
 
+  function imageElementFromFile(file) {
+    const url = URL.createObjectURL(file);
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(image);
+      };
+      image.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("Couldn't open that photo."));
+      };
+      image.src = url;
+    });
+  }
+
   async function pageCanvas(file) {
-    if (typeof createImageBitmap !== "function") return null;
     let bitmap = null;
     try {
-      bitmap = await bitmapForReader(file);
+      if (typeof createImageBitmap === "function") bitmap = await bitmapForReader(file);
     } catch (error) {
-      return null;
+      bitmap = null;
+    }
+    if (!bitmap) {
+      try {
+        bitmap = await imageElementFromFile(file);
+      } catch (error) {
+        return null;
+      }
     }
     try {
       const size = Logic.ocrReaderSize(bitmap.width, bitmap.height, 2000);
@@ -4426,7 +4458,16 @@
     }
     releasePrivacySources();
     privacySources = [source];
-    state.privacyGate = { previewUrl: blockedPreviewUrl(source, loadPrivacyFractions()) };
+    const previewUrl = await blockedPreviewUrl(source, loadPrivacyFractions());
+    if (!previewUrl) {
+      source.width = 0;
+      privacySources = [];
+      setStatus("");
+      setError("Couldn't open that photo.");
+      render();
+      return;
+    }
+    state.privacyGate = { previewUrl: previewUrl };
     setStatus("");
     render();
   }
