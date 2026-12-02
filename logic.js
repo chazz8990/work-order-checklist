@@ -2120,6 +2120,134 @@
     return { vehicle, vehicleConfident, date, jobs: dedupeJobs(jobs) };
   }
 
+  function redactionBoxes(words, width, height) {
+    const w = Math.max(1, Math.round(Number(width) || 1));
+    const h = Math.max(1, Math.round(Number(height) || 1));
+    const boxes = [];
+    const sorted = (words || []).slice().sort((a, b) => (a.y0 - b.y0) || (a.x0 - b.x0));
+    const lines = [];
+    sorted.forEach((word) => {
+      if (!word || !word.text) return;
+      const mid = (Number(word.y0) + Number(word.y1)) / 2;
+      const height = Math.max(8, Number(word.y1) - Number(word.y0));
+      let line = null;
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        const item = lines[i];
+        const itemMid = (item.y0 + item.y1) / 2;
+        if (Math.abs(itemMid - mid) <= Math.max(height, item.y1 - item.y0) * 0.65) {
+          line = item;
+          break;
+        }
+      }
+      if (!line) {
+        line = { text: "", x0: Number(word.x0), y0: Number(word.y0), x1: Number(word.x1), y1: Number(word.y1), parts: [] };
+        lines.push(line);
+      }
+      line.parts.push(word);
+      line.x0 = Math.min(line.x0, Number(word.x0));
+      line.y0 = Math.min(line.y0, Number(word.y0));
+      line.x1 = Math.max(line.x1, Number(word.x1));
+      line.y1 = Math.max(line.y1, Number(word.y1));
+      line.text = line.parts.slice().sort((a, b) => a.x0 - b.x0).map((part) => part.text).join(" ");
+    });
+    let customer = false;
+    let shop = false;
+    let vin = false;
+    let lic = false;
+    let mileage = false;
+    function addBox(x, y, bw, bh, label) {
+      const left = Math.max(0, Math.round(x));
+      const top = Math.max(0, Math.round(y));
+      boxes.push({
+        x: left,
+        y: top,
+        w: Math.max(8, Math.min(w - left, Math.round(bw))),
+        h: Math.max(8, Math.min(h - top, Math.round(bh))),
+        label: label
+      });
+    }
+    function blackLine(line, label, toEdge) {
+      const top = line.y0 - 6;
+      const left = Math.max(0, line.x0 - 8);
+      addBox(left, top, (toEdge ? w : Math.min(w, line.x1 + 24)) - left, line.y1 - line.y0 + 14, label);
+    }
+    lines.forEach((line) => {
+      const compact = foldOcr(line.text).replace(/[^a-z]/g, "");
+      if (compact.includes("customerdetails")) {
+        customer = true;
+        addBox(0, line.y0 - 8, w * 0.48, h * 0.24, "customer");
+      }
+      if (compact.includes("emailed")) {
+        blackLine(line, "emailed", false);
+      }
+      if (compact.includes("retailworkorder") || compact.includes("workorder")) {
+        blackLine(line, "retail", false);
+      }
+      if (/\bvin\b/i.test(line.text)) {
+        vin = true;
+        blackLine(line, "vin", true);
+      }
+      if (/\blic\b/i.test(line.text)) {
+        lic = true;
+        blackLine(line, "lic", true);
+      }
+      if (/\bmileage\b/i.test(line.text)) {
+        mileage = true;
+        blackLine(line, "mileage", true);
+      }
+      if (!shop && line.y0 < h * 0.22 && line.x0 < w * 0.62 && /\d/.test(line.text) && /\b(?:st|street|ave|avenue|rd|road|blvd|dr|drive|lane|ln)\b/i.test(line.text) && !/\bvin\b/i.test(line.text)) {
+        shop = true;
+        blackLine(line, "shop", false);
+      }
+    });
+    if (!customer) addBox(0, h * 0.08, w * 0.46, h * 0.32, "customer");
+    if (!shop) addBox(w * 0.02, h * 0.045, w * 0.5, h * 0.055, "shop");
+    if (!vin) addBox(w * 0.5, h * 0.22, w * 0.48, h * 0.04, "vin");
+    if (!lic) addBox(w * 0.5, h * 0.26, w * 0.48, h * 0.04, "lic");
+    if (!mileage) addBox(w * 0.5, h * 0.3, w * 0.48, h * 0.04, "mileage");
+    return boxes;
+  }
+
+  function visionToParsed(payload) {
+    const jobs = [];
+    const list = payload && payload.jobs ? payload.jobs : [];
+    list.forEach((job) => {
+      const article = String(job && job.article || "").replace(/\D/g, "");
+      if (!/^0\d{8}$/.test(article) || article.startsWith("00")) return;
+      const expected = Number(article.slice(0, 2)) / 10;
+      const rawHours = job && job.hours;
+      const numeric = typeof rawHours === "number" ? rawHours : Number(String(rawHours == null ? "" : rawHours).replace(/[^0-9.]/g, ""));
+      if (Number.isFinite(numeric) && numeric > 0 && Math.abs(numeric - expected) > 0.05) return;
+      const name = cleanText(job && job.name);
+      if (!name) return;
+      const upper = name.toUpperCase();
+      let mapped = name;
+      if (/ALIGN/.test(upper) && /RECHECK/.test(upper)) mapped = "Alignment recheck";
+      else if (/ALIGN/.test(upper) && /\b(?:CHECK|CHK)\b/.test(upper)) mapped = "Alignment check";
+      else if (/ALIGN/.test(upper)) mapped = "Alignment";
+      else if (/ROTAT/.test(upper)) mapped = "Tire rotation";
+      else if (/\bCVI\b/.test(upper) || /COMPLETE\s+VEHICLE\s+INSPECTION/.test(upper)) mapped = "CVI";
+      else if (/CAR\s+CARE/.test(upper)) mapped = "Car care package w/ rotate";
+      else if (/COURTESY/.test(upper)) mapped = "Courtesy check";
+      jobs.push({
+        name: mapped,
+        tenths: Number(article.slice(0, 2)),
+        fluids: [],
+        lowConfidence: false,
+        sourceHeader: name,
+        sourceArticle: article,
+        sourceTenths: Number(article.slice(0, 2))
+      });
+    });
+    const vehicle = cleanText(payload && payload.vehicle);
+    return {
+      vehicle: vehicle,
+      vehicleConfident: Boolean(vehicle),
+      date: null,
+      jobs: dedupeJobs(jobs)
+    };
+  }
+
   function imageSizeFromBytes(bytes) {
     const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
     if (data.length >= 24 && data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) {
@@ -2306,6 +2434,8 @@
     articlesFromDigitPass,
     applyDigitPass,
     imageSizeFromBytes,
-    friendlyJobName
+    friendlyJobName,
+    redactionBoxes,
+    visionToParsed
   };
 });

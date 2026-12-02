@@ -180,10 +180,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261202af/);
-assert.match(index, /logic\.js\?v=20261202af/);
-assert.match(index, /app\.js\?v=20261202af/);
-assert.match(index, /styles\.css\?v=20261202af/);
+assert.match(index, /config\.js\?v=20261202ag/);
+assert.match(index, /logic\.js\?v=20261202ag/);
+assert.match(index, /app\.js\?v=20261202ag/);
+assert.match(index, /styles\.css\?v=20261202ag/);
 assert.match(app, /function goHome\(\)/);
 assert.match(app, /function askUncheck\(name\)/);
 assert.match(app, /text: "Uncheck"/);
@@ -202,7 +202,7 @@ assert.match(index, /Content-Security-Policy/);
 assert.match(index, /cdn\.jsdelivr\.net/);
 assert.doesNotMatch(app, /innerHTML/);
 assert.match(app, /Personal tool, not affiliated with Firestone/);
-assert.match(app, /Photos are read on this phone and are not saved or uploaded/);
+assert.match(app, /Photos are not saved. A blacked-out copy may be sent to the reader and is not stored/);
 assert.match(app, /Could not save that ticket\. Open the list if it is already there\./);
 const styles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
 assert.match(styles, /\.brand-mark \{\s*width: 28px;/);
@@ -606,8 +606,11 @@ assert.match(app, /class: "add-job-disclosure"/);
 assert.match(app, /class: "add-job-label", text: "Add job"/);
 assert.doesNotMatch(app, /text: "Add a job"/);
 assert.match(app, /Add another page/);
-assert.match(app, /pageShots\.length >= 2/);
-assert.match(app, /prior\.concat\(files\)/);
+assert.match(app, /pageShots\.length && fresh\.length/);
+assert.match(app, /pageShots\.concat\(fresh\)/);
+assert.match(app, /Looks good, read it/);
+assert.match(app, /functions\/v1\/read-ticket/);
+assert.doesNotMatch(app, /VISION_API_KEY/);
 assert.match(app, /Choose photos/);
 assert.match(app, /onclick: \(\) => openPhotoChoices\(null\)/);
 assert.doesNotMatch(app, /Fluids from the photo/);
@@ -1257,6 +1260,74 @@ assert.deepStrictEqual(doubled.jobs.map((job) => [job.name, job.tenths]), [["Ali
 const nonsense = logic.parseWorkOrderText("Sees li er gl ee\n087003355");
 assert.strictEqual(nonsense.jobs[0].name, "Unreadable job — check this line");
 assert.strictEqual(nonsense.jobs[0].lowConfidence, true);
+function covers(boxes, x, y) {
+  return boxes.some((box) => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h);
+}
+function wordAt(text, x0, y0, x1, y1) {
+  return { text, x0, y0, x1, y1 };
+}
+const ticketWords = [
+  wordAt("Retail", 40, 70, 110, 90), wordAt("Work", 120, 70, 180, 90), wordAt("Order", 190, 70, 260, 90), wordAt("#", 270, 70, 290, 90), wordAt("998877", 310, 70, 400, 90),
+  wordAt("Emailed", 40, 110, 130, 130), wordAt("to", 140, 110, 170, 130), wordAt("alex.sample@example.com", 180, 110, 460, 130),
+  wordAt("Customer", 40, 180, 160, 200), wordAt("Details", 170, 180, 260, 200),
+  wordAt("ALEX", 40, 220, 110, 240), wordAt("SAMPLE", 120, 220, 220, 240),
+  wordAt("100", 40, 90, 90, 108), wordAt("MAIN", 100, 90, 170, 108), wordAt("STREET", 180, 90, 280, 108),
+  wordAt("100", 40, 260, 90, 280), wordAt("MAIN", 100, 260, 170, 280), wordAt("STREET", 180, 260, 280, 280),
+  wordAt("(555)", 40, 300, 110, 320), wordAt("010-0199", 120, 300, 230, 320),
+  wordAt("Vehicle", 560, 160, 650, 180), wordAt("Details", 660, 160, 760, 180),
+  wordAt("2022", 560, 210, 630, 230), wordAt("TOYOTA", 640, 210, 750, 230), wordAt("HIGHLANDER", 760, 210, 940, 230),
+  wordAt("HYBRID", 560, 250, 660, 270), wordAt("PLATINUM", 670, 250, 800, 270),
+  wordAt("VIN", 560, 360, 610, 380), wordAt("#", 620, 360, 640, 380), wordAt("4T1BF1FK5CU123456", 660, 360, 940, 380),
+  wordAt("LIC", 560, 410, 610, 430), wordAt("#", 620, 410, 640, 430), wordAt("SAM123", 660, 410, 760, 430),
+  wordAt("MILEAGE", 560, 460, 680, 480), wordAt("41200", 700, 460, 790, 480),
+  wordAt("LIFETIME", 40, 700, 160, 720), wordAt("WHEEL", 170, 700, 260, 720), wordAt("ALIGNMENT", 270, 700, 410, 720), wordAt("RECHECK", 420, 700, 540, 720),
+  wordAt("087022837", 620, 740, 760, 760)
+];
+const jittered = ticketWords.map((word, index) => ({
+  text: word.text,
+  x0: word.x0 + ((index % 3) - 1),
+  y0: word.y0 + ((index % 5) - 2),
+  x1: word.x1 + ((index % 3) - 1),
+  y1: word.y1 + ((index % 5) - 2)
+}));
+const redacted = logic.redactionBoxes(jittered, 1000, 1400);
+assert.equal(covers(redacted, 150, 230), true);
+assert.equal(covers(redacted, 200, 120), true);
+assert.equal(covers(redacted, 150, 100), true);
+assert.equal(covers(redacted, 800, 370), true);
+assert.equal(covers(redacted, 700, 420), true);
+assert.equal(covers(redacted, 740, 470), true);
+assert.equal(covers(redacted, 700, 220), false);
+assert.equal(covers(redacted, 300, 710), false);
+const fallbackBoxes = logic.redactionBoxes([], 1000, 1400);
+assert.equal(covers(fallbackBoxes, 120, 300), true);
+assert.equal(covers(fallbackBoxes, 200, 80), true);
+assert.equal(covers(fallbackBoxes, 800, 330), true);
+assert.equal(covers(fallbackBoxes, 800, 390), true);
+assert.equal(covers(fallbackBoxes, 800, 440), true);
+assert.equal(covers(fallbackBoxes, 700, 220), false);
+const visionRead = logic.visionToParsed({
+  vehicle: "2022 Toyota Highlander Hybrid Platinum",
+  pageInfo: { page: 1, pages: 2 },
+  jobs: [
+    { name: "LIFETIME WHEEL ALIGNMENT RECHECK", hours: 0, article: "087022837" },
+    { name: "Set ea", hours: 3.2, article: "327003211" },
+    { name: "N/C filter", hours: "N/C", article: "007013627" },
+    { name: "Spark plugs", hours: 1.8, article: "187042455" },
+    { name: "Alignment", hours: 3.2, article: "087001111" }
+  ]
+});
+assert.equal(visionRead.vehicle, "2022 Toyota Highlander Hybrid Platinum");
+assert.equal(visionRead.jobs.length, 1);
+assert.equal(visionRead.jobs[0].name, "Alignment recheck");
+assert.equal(visionRead.jobs[0].tenths, 8);
+assert.equal(visionRead.jobs[0].sourceArticle, "087022837");
+const readerSource = fs.readFileSync(path.join(root, "supabase/functions/read-ticket/index.ts"), "utf8");
+assert.match(readerSource, /VISION_API_KEY/);
+assert.match(readerSource, /generativelanguage\.googleapis\.com/);
+assert.doesNotMatch(readerSource, /console\.log\([^)]*image/);
+assert.match(readerSource, /vision_unconfigured/);
+
 const highlander = fs.readFileSync(path.join(root, "fixtures/highlander-vehicle.txt"), "utf8");
 const highlanderRead = logic.parseWorkOrderText(highlander);
 assert.strictEqual(highlanderRead.vehicle, "2022 Toyota Highlander Hybrid Platinum");
