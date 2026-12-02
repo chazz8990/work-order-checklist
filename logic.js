@@ -1394,6 +1394,23 @@
     return fluids.slice(0, 8);
   }
 
+  function dropSlot(centers, origin, mid) {
+    let slot = 0;
+    const list = centers || [];
+    for (let index = 0; index < list.length; index += 1) {
+      if (index === origin) continue;
+      if (mid > list[index]) slot += 1;
+    }
+    return slot;
+  }
+
+  function scrollVelocity(pointerY, topEdge, bottomEdge) {
+    const y = Number(pointerY);
+    if (y < topEdge) return -Math.max(2, Math.round((topEdge - y) / 3));
+    if (y > bottomEdge) return Math.max(2, Math.round((y - bottomEdge) / 3));
+    return 0;
+  }
+
   function positionWrites(jobs, orderedIds) {
     const pos = new Map((jobs || []).map((job) => [job.id, job.position]));
     const at = new Map((jobs || []).map((job) => [job.position, job.id]));
@@ -2020,6 +2037,8 @@
     isFluidService,
     parseVehicleDetails,
     vehicleDetailCrop,
+    dropSlot,
+    scrollVelocity,
     positionWrites,
     isMissingFluidsColumn,
     normalizeJobName,
