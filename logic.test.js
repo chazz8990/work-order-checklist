@@ -180,10 +180,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261202x/);
-assert.match(index, /logic\.js\?v=20261202x/);
-assert.match(index, /app\.js\?v=20261202x/);
-assert.match(index, /styles\.css\?v=20261202x/);
+assert.match(index, /config\.js\?v=20261202y/);
+assert.match(index, /logic\.js\?v=20261202y/);
+assert.match(index, /app\.js\?v=20261202y/);
+assert.match(index, /styles\.css\?v=20261202y/);
 assert.match(app, /function goHome\(\)/);
 assert.match(app, /function askUncheck\(name\)/);
 assert.match(app, /text: "Uncheck"/);
@@ -1192,5 +1192,46 @@ assert.match(pauseSql, /add column if not exists rti_at timestamptz/);
 const migrationComplete = fs.readFileSync(path.join(root, "supabase/migrations/20261201200000_ticket_completed_at.sql"), "utf8");
 assert.match(migrationComplete, /add column if not exists completed_at timestamptz/);
 assert.match(migrationComplete, /public\.tickets/);
+
+assert.strictEqual(logic.repairArticleToken("O87OO3355"), "087003355");
+assert.strictEqual(logic.repairArticleToken("l87003355"), "187003355");
+assert.strictEqual(logic.repairArticleToken("08S003355"), "085003355");
+assert.strictEqual(logic.repairArticleToken("007013627"), "");
+assert.strictEqual(logic.repairArticleToken("7011004"), "");
+assert.deepStrictEqual(logic.ocrReaderSize(800, 600, 2000), { width: 2000, height: 1500 });
+assert.deepStrictEqual(logic.ocrReaderSize(4000, 3000, 2000), { width: 2000, height: 1500 });
+const digitFixed = logic.applyDigitPass("LIFTGATE STRUT\nLABOR O87003355", "087003355");
+assert.match(digitFixed, /087003355/);
+const fromDigits = logic.parseWorkOrderText(digitFixed);
+assert.strictEqual(fromDigits.jobs[0].name, "Liftgate strut");
+assert.strictEqual(fromDigits.jobs[0].tenths, 8);
+assert.strictEqual(fromDigits.jobs[0].lowConfidence, true);
+const boldJob = logic.parseWorkOrderText("", {
+  lines: [
+    { text: "Glovebox damper", bold: true, confidence: 42 },
+    { text: "LABOR 127003355", bold: false, confidence: 96 }
+  ]
+});
+assert.deepStrictEqual(boldJob.jobs.map((job) => [job.name, job.tenths, job.lowConfidence]), [
+  ["Glovebox damper", 12, true]
+]);
+const unseen = fs.readFileSync(path.join(root, "fixtures/unseen-jobs.txt"), "utf8");
+assert.doesNotMatch(unseen, /\b(?:VIN|PHONE|CUSTOMER|LICENSE)\b/);
+const unseenJobs = logic.parseWorkOrderText(unseen);
+assert.deepStrictEqual(unseenJobs.jobs.map((job) => [job.name, job.tenths, job.lowConfidence]), [
+  ["Liftgate strut", 8, true],
+  ["Glovebox latch", 4, true]
+]);
+assert.strictEqual(unseenJobs.vehicle, "");
+assert.match(app, /grayscaleCanvas/);
+assert.match(app, /ocrReaderSize/);
+assert.match(app, /tessedit_pageseg_mode/);
+assert.match(app, /tessedit_char_whitelist/);
+assert.match(app, /0123456789/);
+assert.match(app, /applyDigitPass/);
+assert.match(app, /photoReview/);
+assert.match(app, /Check this line/);
+assert.match(app, /showReadingReview/);
+assert.match(styles, /\.edit-job\.is-uncertain/);
 
 console.log("All logic tests passed");

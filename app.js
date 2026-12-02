@@ -24,7 +24,9 @@
     passwordSetup: false,
     inviteCode: "",
     inviteStatus: "",
-    authChoice: ""
+    authChoice: "",
+    photoReview: null,
+    reviewFresh: false
   };
 
   const inflight = new Map();
@@ -2965,6 +2967,36 @@
     return String(value || "").trim().replace(",", ".");
   }
 
+  function linesFromOcr(data) {
+    const lines = [];
+    const blocks = (data && data.blocks) || [];
+    blocks.forEach((block) => {
+      ((block && block.paragraphs) || []).forEach((paragraph) => {
+        ((paragraph && paragraph.lines) || []).forEach((line) => {
+          const words = (line && line.words) || [];
+          if (!words.length && !(line && line.text)) return;
+          let min = 100;
+          let boldCount = 0;
+          let counted = 0;
+          words.forEach((word) => {
+            const confidence = Number(word && word.confidence);
+            if (Number.isFinite(confidence)) {
+              min = Math.min(min, confidence);
+              counted += 1;
+            }
+            if (word && (word.is_bold || word.isBold)) boldCount += 1;
+          });
+          lines.push({
+            text: (line && line.text) || words.map((word) => word.text).filter(Boolean).join(" "),
+            bold: words.length > 0 && boldCount / words.length >= 0.6,
+            confidence: counted ? min : null
+          });
+        });
+      });
+    });
+    return lines;
+  }
+
   function tokensFromOcr(data) {
     const tokens = [];
     const blocks = (data && data.blocks) || [];
@@ -3089,6 +3121,22 @@
     return best;
   }
 
+  function grayscaleCanvas(canvas) {
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return canvas;
+    const image = context.getImageData(0, 0, canvas.width, canvas.height);
+    const pixels = image.data;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const tone = (pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114) | 0;
+      pixels[i] = tone;
+      pixels[i + 1] = tone;
+      pixels[i + 2] = tone;
+      pixels[i + 3] = 255;
+    }
+    context.putImageData(image, 0, 0);
+    return canvas;
+  }
+
   function flattenLighting(canvas) {
     const width = canvas.width;
     const height = canvas.height;
@@ -3126,9 +3174,12 @@
   }
 
   function prepareReaderCanvas(canvas) {
-    const angle = deskewAngle(canvas);
-    const straight = Math.abs(angle) >= 0.5 ? rotateCanvas(canvas, -angle) : canvas;
-    return flattenLighting(straight);
+    grayscaleCanvas(canvas);
+    const contrasted = flattenLighting(canvas);
+    const angle = deskewAngle(contrasted);
+    const straight = Math.abs(angle) >= 0.5 ? rotateCanvas(contrasted, -angle) : contrasted;
+    thresholdCanvas(straight);
+    return straight;
   }
 
   async function bitmapForReader(file) {
@@ -3161,7 +3212,7 @@
     }
     const canvases = [];
     try {
-      const size = Logic.ocrImageSize(bitmap.width, bitmap.height, 2000);
+      const size = Logic.ocrReaderSize(bitmap.width, bitmap.height, 2000);
       const canvas = document.createElement("canvas");
       canvas.width = size.width;
       canvas.height = size.height;
@@ -3222,11 +3273,34 @@
         files[index] = null;
         let data = null;
         try {
+          await worker.setParameters({ tessedit_pageseg_mode: "6", tessedit_char_whitelist: "" });
           const result = await worker.recognize(prepared.image, {}, { blocks: true });
           data = result && result.data;
-          const parsed = Logic.parseWorkOrderText(data ? data.text : "", {
+          let digitText = "";
+          try {
+            await worker.setParameters({
+              tessedit_pageseg_mode: "6",
+              tessedit_char_whitelist: "0123456789"
+            });
+            const digitResult = await worker.recognize(prepared.image, {}, { text: true });
+            digitText = digitResult && digitResult.data ? digitResult.data.text : "";
+          } catch (digitError) {
+            digitText = "";
+          }
+          await worker.setParameters({ tessedit_char_whitelist: "" });
+          const lines = linesFromOcr(data);
+          const joined = lines.length ? lines.map((line) => line.text).join("\n") : (data ? data.text : "");
+          const corrected = Logic.applyDigitPass(joined, digitText);
+          const correctedLines = corrected.split("\n");
+          if (lines.length && correctedLines.length === lines.length) {
+            lines.forEach((line, index) => {
+              line.text = correctedLines[index];
+            });
+          }
+          const parsed = Logic.parseWorkOrderText(corrected, {
             tokens: tokensFromOcr(data),
-            rules: state.nameRules
+            rules: state.nameRules,
+            lines: lines.length ? lines : null
           });
           if (index === 0 && prepared.vehicleImage) {
             const vehicleResult = await worker.recognize(prepared.vehicleImage, {}, { blocks: true });
@@ -3250,7 +3324,8 @@
   }
 
   function drawForm() {
-    document.title = "Add ticket · Work orders";
+    const review = state.photoReview;
+    document.title = (review ? "Review ticket" : "Add ticket") + " · Work orders";
     const vehicleInput = el("input", {
       id: "vehicle",
       type: "text",
@@ -3412,15 +3487,36 @@
       return row;
     }
 
-    addRow();
-    addRow();
-    addRow();
+    if (review && review.jobs && review.jobs.length) {
+      if (review.vehicle && review.vehicle !== "Unknown vehicle") vehicleInput.value = review.vehicle;
+      if (review.date) dateInput.value = review.date;
+      review.jobs.forEach((job) => {
+        const row = addRow(job.fluids);
+        row.querySelector(".job-name-input").value = job.name;
+        row.querySelector(".job-hours-input").value = Logic.formatHours(job.tenths);
+        if (job.uncertainHours) {
+          row.classList.add("is-uncertain");
+          row.dataset.uncertain = "1";
+          row.append(el("p", { class: "uncertain-note", text: "Check this line" }));
+        }
+      });
+      updateLive();
+    } else {
+      addRow();
+      addRow();
+      addRow();
+    }
     enableJobDrag(list, ".edit-job");
 
     const form = el("form", { id: "ticket-form", class: "card" }, [
-      el("h1", { text: "Add ticket" }),
+      el("h1", { text: review ? "Review ticket" : "Add ticket" }),
       el("p", { class: "back" }, [el("a", { href: "#", text: "All tickets" })]),
-      el("p", { class: "lede", text: "Type the jobs here, or use Add ticket or Camera to read a photo and save it in one step." }),
+      el("p", {
+        class: "lede",
+        text: review
+          ? "Lines in yellow need a look. Edit them, then save."
+          : "Type the jobs here, or use Add ticket or Camera to read a photo and save it in one step."
+      }),
       el("button", {
         type: "button",
         class: "button-small",
@@ -3555,6 +3651,20 @@
       setStatus("Saving…");
       try {
         const created = await state.api.createTicket({ id, date, vehicle, jobs, completedAt, rtiAt });
+        if (review) {
+          created.vehicleUncertain = Boolean(review.vehicleUncertain);
+          created.checkHours = Boolean(review.checkHours);
+          if (created.vehicleUncertain) uncertainMarks.vehicles.add(created.id);
+          if (created.checkHours) uncertainMarks.checks.add(created.id);
+          const rows = [...list.querySelectorAll(".edit-job")];
+          created.jobs.forEach((job, index) => {
+            const row = rows[index];
+            if (!row || row.dataset.uncertain !== "1") return;
+            job.uncertainHours = true;
+            uncertainMarks.hours.add(job.id);
+          });
+        }
+        state.photoReview = null;
         noteLocalEdit();
         state.tickets = [created, ...state.tickets.filter((ticket) => ticket.id !== created.id)];
         state.saving = false;
@@ -3713,7 +3823,7 @@
     const mode = screenMode();
     document.documentElement.dataset.screen = mode;
     state.editing = Boolean(state.session) && route.name === "new";
-    if (state.editing && document.getElementById("ticket-form")) {
+    if (state.editing && document.getElementById("ticket-form") && !state.reviewFresh) {
       const banner = document.querySelector("[data-error]");
       if (banner) banner.textContent = state.error || "";
       const status = document.querySelector("[data-status]");
@@ -3722,6 +3832,7 @@
       if (notice) notice.textContent = state.notice || "";
       return;
     }
+    state.reviewFresh = false;
     const resetScroll = Boolean(options && options.resetScroll);
     const y = resetScroll ? 0 : window.scrollY;
     const dual = mode !== "single" && state.session && !state.passwordSetup && (route.name === "history" || route.name === "ticket");
@@ -3778,6 +3889,7 @@
     state.status = "";
     state.error = "";
     state.photoChoice = false;
+    if (route.name !== "new") state.photoReview = null;
     if (route.name === "ticket" && state.session && !state.tickets.some((ticket) => ticket.id === route.id)) {
       state.loading = true;
     }
@@ -4042,13 +4154,32 @@
         await mergePhotoIntoTicket(ticket, parsed);
         return;
       }
-      await savePhotoTicket(parsed);
+      await openPhotoReview(parsed);
     } catch (error) {
       state.saving = false;
       setStatus("");
       setError(error.message || "Could not read the photo. Retake it, or add the ticket yourself.");
       render();
     }
+  }
+
+  function showReadingReview(draft) {
+    state.photoReview = draft;
+    state.reviewFresh = true;
+    state.saving = false;
+    setStatus("");
+    setError("");
+    if (currentRoute().name !== "new") location.hash = "new";
+    else render();
+  }
+
+  async function openPhotoReview(parsed) {
+    const draft = Logic.ticketDraftFromReading(parsed, Logic.chicagoDate(new Date()));
+    if (!draft) {
+      photoReadFailed(null);
+      return;
+    }
+    showReadingReview(draft);
   }
 
   async function savePhotoTicket(parsed) {
@@ -4292,7 +4423,7 @@
     });
   }
 
-  window.WorkOrderApp = { start };
+  window.WorkOrderApp = { start, showReadingReview };
   // A local preview sets WORK_ORDER_MANUAL_START and passes its own client.
   if (!window.WORK_ORDER_MANUAL_START) boot();
 })();
