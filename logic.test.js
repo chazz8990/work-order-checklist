@@ -180,10 +180,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261202ab/);
-assert.match(index, /logic\.js\?v=20261202ab/);
-assert.match(index, /app\.js\?v=20261202ab/);
-assert.match(index, /styles\.css\?v=20261202ab/);
+assert.match(index, /config\.js\?v=20261202ac/);
+assert.match(index, /logic\.js\?v=20261202ac/);
+assert.match(index, /app\.js\?v=20261202ac/);
+assert.match(index, /styles\.css\?v=20261202ac/);
 assert.match(app, /function goHome\(\)/);
 assert.match(app, /function askUncheck\(name\)/);
 assert.match(app, /text: "Uncheck"/);

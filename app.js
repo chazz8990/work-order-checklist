@@ -2521,7 +2521,7 @@
           tops.set(index, y);
           y += boxes[index].height + gap;
         });
-        const lift = reduced ? "" : " scale(1.045)";
+        const lift = reduced ? "" : " scale(0.92)";
         rows.forEach((item, index) => {
           if (item === row) {
             item.style.transform = "translate3d(0," + shift + "px,0)" + lift;
