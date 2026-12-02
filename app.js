@@ -916,7 +916,7 @@
   function legalNote() {
     return el("p", {
       class: "legal-note",
-      text: "Personal tool, not affiliated with Firestone. This account stores the vehicle year, make, and model, the job names, and the hours. Photos are read on this phone and are not saved or uploaded."
+      text: "Personal tool, not affiliated with Firestone. This account stores the vehicle year, make, and model, the job names, and the hours. Photos are read on this phone and are not saved or uploaded. The customer area is blocked on this phone before the photo is read."
     });
   }
 
@@ -3223,7 +3223,9 @@
     const step = 2;
     for (let y = 0; y < height; y += step) {
       for (let x = 0; x < width; x += step) {
-        if (pixels[(y * width + x) * 4] < 175) continue;
+        const offset = (y * width + x) * 4;
+        const tone = pixels[offset] * 0.299 + pixels[offset + 1] * 0.587 + pixels[offset + 2] * 0.114;
+        if (tone < 175) continue;
         rowHits[y] += 1;
         colHits[x] += 1;
       }
@@ -3279,6 +3281,138 @@
     }
   }
 
+  const PRIVACY_KEY = "work-order-privacy-block";
+  let privacySources = [];
+
+  function releasePrivacySources() {
+    privacySources.forEach((canvas) => {
+      if (canvas) canvas.width = 0;
+    });
+    privacySources = [];
+  }
+
+  function loadPrivacyFractions() {
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(PRIVACY_KEY) || "null");
+    } catch (error) {
+      saved = null;
+    }
+    return Logic.privacyFractions(saved);
+  }
+
+  function savePrivacyFractions(fractions) {
+    const next = Logic.privacyFractions(fractions);
+    try {
+      localStorage.setItem(PRIVACY_KEY, JSON.stringify({ width: next.width, height: next.height }));
+    } catch (error) {
+      /* this phone can still use the default block */
+    }
+    return next;
+  }
+
+  function cloneCanvas(source) {
+    const copy = document.createElement("canvas");
+    copy.width = source.width;
+    copy.height = source.height;
+    const context = copy.getContext("2d", { alpha: false });
+    if (context) context.drawImage(source, 0, 0);
+    return copy;
+  }
+
+  function paintPrivacyBlock(context, rect) {
+    context.fillStyle = "#000";
+    context.fillRect(rect.x, rect.y, rect.w, rect.h);
+    context.fillStyle = "#fff";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    const size = Math.max(18, Math.min(rect.w * 0.11, rect.h * 0.28));
+    context.font = "bold " + Math.round(size) + "px sans-serif";
+    const centerX = rect.x + rect.w / 2;
+    const centerY = rect.y + rect.h / 2;
+    const label = "Blocked for privacy";
+    if (context.measureText(label).width > rect.w * 0.88) {
+      context.fillText("Blocked for", centerX, centerY - size * 0.55);
+      context.fillText("privacy", centerX, centerY + size * 0.55);
+    } else {
+      context.fillText(label, centerX, centerY);
+    }
+  }
+
+  function blockedPreviewUrl(source, fractions) {
+    const copy = cloneCanvas(source);
+    const context = copy.getContext("2d", { alpha: false });
+    if (context) paintPrivacyBlock(context, Logic.privacyBlock(copy.width, copy.height, fractions));
+    const url = copy.toDataURL("image/jpeg", 0.72);
+    copy.width = 0;
+    copy.height = 0;
+    return url;
+  }
+
+  function repaintPrivacyPreviews(fractions) {
+    const images = document.querySelectorAll(".privacy-preview");
+    privacySources.forEach((source, index) => {
+      const image = images[index];
+      if (!image || !source || !source.width) return;
+      image.src = blockedPreviewUrl(source, fractions);
+    });
+    if (state.photoReview) {
+      state.photoReview.previews = Array.from(images).map((image) => image.src);
+    }
+  }
+
+  function privacyPreview(urls) {
+    const wrap = el("div", { class: "privacy-previews" });
+    (urls || []).forEach((url) => {
+      const frame = el("div", { class: "privacy-frame" });
+      const image = el("img", {
+        class: "privacy-preview",
+        src: url,
+        alt: "Ticket photo with the customer area blocked"
+      });
+      const fractions = loadPrivacyFractions();
+      const handle = el("button", {
+        type: "button",
+        class: "privacy-handle",
+        "aria-label": "Resize privacy block"
+      });
+      handle.style.left = (fractions.width * 100) + "%";
+      handle.style.top = (fractions.height * 100) + "%";
+      handle.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        handle.setPointerCapture(event.pointerId);
+        function nextFrom(ev) {
+          const bounds = image.getBoundingClientRect();
+          return Logic.privacyFractions({
+            width: (ev.clientX - bounds.left) / Math.max(1, bounds.width),
+            height: (ev.clientY - bounds.top) / Math.max(1, bounds.height)
+          });
+        }
+        function move(ev) {
+          const next = nextFrom(ev);
+          handle.style.left = (next.width * 100) + "%";
+          handle.style.top = (next.height * 100) + "%";
+        }
+        function up(ev) {
+          handle.removeEventListener("pointermove", move);
+          handle.removeEventListener("pointerup", up);
+          const next = savePrivacyFractions(nextFrom(ev));
+          move(ev);
+          repaintPrivacyPreviews(next);
+        }
+        handle.addEventListener("pointermove", move);
+        handle.addEventListener("pointerup", up);
+      });
+      frame.append(image, handle);
+      wrap.append(frame);
+    });
+    wrap.append(el("p", {
+      class: "privacy-note",
+      text: "Customer details are blocked on this phone. Drag the corner to set the block. This phone remembers it."
+    }));
+    return wrap;
+  }
+
   async function photoForReader(file) {
     if (typeof createImageBitmap !== "function") return { image: file, release: function () {} };
     let bitmap = null;
@@ -3296,8 +3430,26 @@
       const context = canvas.getContext("2d", { alpha: false });
       if (!context) return { image: file, release: function () {} };
       context.drawImage(bitmap, 0, 0, size.width, size.height);
-      const prepared = prepareReaderCanvas(canvas);
-      canvases.push(canvas, prepared);
+      const probe = cloneCanvas(canvas);
+      grayscaleCanvas(probe);
+      suppressGlare(probe);
+      const angle = deskewAngle(probe);
+      probe.width = 0;
+      probe.height = 0;
+      const straight = Math.abs(angle) >= 0.5 ? rotateCanvas(canvas, -angle) : canvas;
+      const page = cropToPaper(straight);
+      const source = cloneCanvas(page);
+      const blocked = cloneCanvas(source);
+      const blockedContext = blocked.getContext("2d", { alpha: false });
+      if (blockedContext) paintPrivacyBlock(blockedContext, Logic.privacyBlock(blocked.width, blocked.height, loadPrivacyFractions()));
+      const previewUrl = blocked.toDataURL("image/jpeg", 0.72);
+      const prepared = cloneCanvas(blocked);
+      grayscaleCanvas(prepared);
+      suppressGlare(prepared);
+      flattenLighting(prepared);
+      thresholdCanvas(prepared);
+      canvases.push(canvas, page, blocked, prepared);
+      if (straight !== canvas && straight !== page) canvases.push(straight);
       const crop = Logic.vehicleDetailCrop(prepared.width, prepared.height);
       const vehicleCanvas = document.createElement("canvas");
       vehicleCanvas.width = Math.max(1, crop.width * crop.scale);
@@ -3333,6 +3485,8 @@
         image: prepared,
         vehicleImage: vehicleImage,
         articleImage: articleImage,
+        previewUrl: previewUrl,
+        source: source,
         release: function () {
           canvases.forEach((item) => {
             item.width = 0;
@@ -3359,11 +3513,16 @@
       }
     });
     const parts = [];
+    const previews = [];
+    const sources = [];
+    releasePrivacySources();
     try {
       for (let index = 0; index < files.length; index += 1) {
         onProgress({ index, count: files.length, progress: 0 });
         const prepared = await photoForReader(files[index]);
         files[index] = null;
+        if (prepared.previewUrl) previews.push(prepared.previewUrl);
+        if (prepared.source) sources.push(prepared.source);
         let data = null;
         try {
           await worker.setParameters({ tessedit_pageseg_mode: "6", tessedit_char_whitelist: "" });
@@ -3413,7 +3572,10 @@
     } finally {
       await worker.terminate();
     }
-    return Logic.mergeWorkOrders(parts);
+    privacySources = sources;
+    const merged = Logic.mergeWorkOrders(parts);
+    merged.previews = previews;
+    return merged;
   }
 
   function drawForm() {
@@ -3611,6 +3773,7 @@
           ? "Lines in yellow need a look. Edit them, then save."
           : "Type the jobs here, or use Add ticket or Camera to read a photo and save it in one step."
       }),
+      review && review.previews && review.previews.length ? privacyPreview(review.previews) : null,
       el("button", {
         type: "button",
         class: "button-small",
@@ -3759,6 +3922,7 @@
           });
         }
         state.photoReview = null;
+        releasePrivacySources();
         noteLocalEdit();
         state.tickets = [created, ...state.tickets.filter((ticket) => ticket.id !== created.id)];
         state.saving = false;
@@ -3983,7 +4147,10 @@
     state.status = "";
     state.error = "";
     state.photoChoice = false;
-    if (route.name !== "new") state.photoReview = null;
+    if (route.name !== "new") {
+      state.photoReview = null;
+      releasePrivacySources();
+    }
     if (route.name === "ticket" && state.session && !state.tickets.some((ticket) => ticket.id === route.id)) {
       state.loading = true;
     }
@@ -4260,15 +4427,18 @@
       });
       const readable = (parsed.jobs || []).some((job) => job && job.tenths > 0);
       if (!readable) {
+        releasePrivacySources();
         photoReadFailed(ticket);
         return;
       }
       if (ticket) {
+        releasePrivacySources();
         await mergePhotoIntoTicket(ticket, parsed);
         return;
       }
       await openPhotoReview(parsed);
     } catch (error) {
+      releasePrivacySources();
       state.saving = false;
       setStatus("");
       setError(error.message || "Could not read the photo. Retake it, or add the ticket yourself.");
@@ -4289,9 +4459,11 @@
   async function openPhotoReview(parsed) {
     const draft = Logic.ticketDraftFromReading(parsed, Logic.chicagoDate(new Date()));
     if (!draft) {
+      releasePrivacySources();
       photoReadFailed(null);
       return;
     }
+    draft.previews = (parsed && parsed.previews) || [];
     showReadingReview(draft);
   }
 
@@ -4536,7 +4708,7 @@
     });
   }
 
-  window.WorkOrderApp = { start, showReadingReview };
+  window.WorkOrderApp = { start, showReadingReview, paintPrivacyBlock };
   // A local preview sets WORK_ORDER_MANUAL_START and passes its own client.
   if (!window.WORK_ORDER_MANUAL_START) boot();
 })();

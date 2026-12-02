@@ -2248,6 +2248,32 @@
     };
   }
 
+  function privacyFractions(saved) {
+    const source = saved && typeof saved === "object" ? saved : {};
+    let width = Number(source.width);
+    let height = Number(source.height);
+    if (!Number.isFinite(width)) width = 0.55;
+    if (!Number.isFinite(height)) height = 0.28;
+    return {
+      width: Math.min(0.62, Math.max(0.45, width)),
+      height: Math.min(0.34, Math.max(0.18, height))
+    };
+  }
+
+  function privacyBlock(width, height, saved) {
+    const fractions = privacyFractions(saved);
+    const w = Math.max(1, Math.round(Number(width) || 1));
+    const h = Math.max(1, Math.round(Number(height) || 1));
+    return {
+      x: 0,
+      y: 0,
+      w: Math.max(1, Math.round(w * fractions.width)),
+      h: Math.max(1, Math.round(h * fractions.height)),
+      width: fractions.width,
+      height: fractions.height
+    };
+  }
+
   function imageSizeFromBytes(bytes) {
     const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
     if (data.length >= 24 && data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) {
@@ -2436,6 +2462,8 @@
     imageSizeFromBytes,
     friendlyJobName,
     redactionBoxes,
-    visionToParsed
+    visionToParsed,
+    privacyFractions,
+    privacyBlock
   };
 });

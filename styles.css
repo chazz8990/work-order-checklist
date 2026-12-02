@@ -1276,6 +1276,24 @@ input.is-uncertain {
   font-size: 16px;
   pointer-events: none;
 }
+.privacy-previews { display: flex; flex-direction: column; gap: 0.6rem; margin: 0.2rem 0 0.8rem; }
+.privacy-frame { position: relative; }
+.privacy-preview { width: 100%; height: auto; display: block; border-radius: 8px; background: #111; }
+.privacy-handle {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  margin-top: -22px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  background: #111;
+  box-shadow: 0 0 0 1px #111;
+  touch-action: none;
+  padding: 0;
+}
+.privacy-note { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.85rem; }
+
 .photo-progress:empty { display: none; }
 .photo-progress { margin: 0.4rem 0 0; font-weight: 800; }
 
