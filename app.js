@@ -214,7 +214,7 @@
   function asError(error) {
     if (!error) return new Error("Request failed.");
     if (error.code === "23505") {
-      return new Error("A ticket for this date and vehicle already exists.");
+      return new Error("Could not save that ticket. Open the list if it is already there.");
     }
     const message = error.message || "Request failed.";
     if (/invalid login credentials/i.test(message)) {
@@ -802,9 +802,17 @@
           el("a", { class: "button-small", href: "#new", text: "Add manually" })
         ]) : null,
         photoSheets(),
-        ...parts
+        ...parts,
+        legalNote()
       ])
     ]);
+  }
+
+  function legalNote() {
+    return el("p", {
+      class: "legal-note",
+      text: "Personal tool, not affiliated with Firestone. This account stores the vehicle year, make, and model, the job names, and the hours. Photos are read on this phone and are not saved or uploaded."
+    });
   }
 
   function renderStaticMessage(title, message) {
@@ -814,7 +822,8 @@
       el("main", { class: "wrap wrap-narrow" }, [
         el("section", { class: "card" }, [
           el("h1", { text: title }),
-          el("p", { text: message })
+          el("p", { text: message }),
+          legalNote()
         ])
       ])
     ]));
