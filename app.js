@@ -1145,15 +1145,15 @@
       max: "80",
       step: "0.1",
       value: String(readGoalHours()),
-      "aria-label": "Week goal hours"
+      "aria-label": "Weekly units goal"
     });
     input.addEventListener("click", (event) => event.stopPropagation());
     input.addEventListener("change", () => {
       input.value = String(writeGoalHours(input.value));
     });
     const group = el("label", { class: "goal-field" }, [
-      el("span", { class: "theme-label", text: "Week goal" }),
-      el("span", { class: "goal-edit" }, [input, el("span", { text: "hrs" })])
+      el("span", { class: "theme-label", text: "Weekly units goal" }),
+      el("span", { class: "goal-edit" }, [input, el("span", { text: "units" })])
     ]);
     group.addEventListener("click", (event) => event.stopPropagation());
     return group;
@@ -1229,8 +1229,9 @@
     const status = model.status;
     const tierName = status.tier ? status.tier.name : "";
     if (countdown) {
+      const target = status.tier ? status.next.name : "40";
       const line = status.next
-        ? Logic.formatHours(status.remainTenths) + " hrs to " + (status.tier ? status.next.name : "40")
+        ? Logic.formatHours(status.remainTenths) + " units to " + target
         : tierName;
       return el("div", { class: "week-goal-face week-goal-back" }, [
         el("p", { class: "week-goal-kicker", text: "Countdown" }),
@@ -1239,16 +1240,22 @@
     }
     const fill = el("div", { class: "week-goal-fill" });
     fill.style.width = (status.fill * 100) + "%";
+    const amount = compact
+      ? el("strong", {}, [
+        el("span", { class: "goal-long", text: "Flagged " + paid + " units" }),
+        el("span", { class: "goal-short", text: paid + " u" })
+      ])
+      : el("strong", { text: paid + " units" });
     const kids = [
       el("div", { class: "week-goal-row" }, [
-        el("span", { text: compact ? "Flagged" : "Flagged this week" }),
-        el("strong", { text: paid + " hrs" })
+        compact ? null : el("span", { text: "Flagged units this week" }),
+        amount
       ]),
       el("div", { class: "week-goal-track", "aria-hidden": "true" }, [fill])
     ];
     if (status.tier) kids.push(el("span", { class: "week-goal-badge", text: tierName }));
     if (status.overTenths > 0) {
-      kids.push(el("span", { class: "week-goal-chip", text: "+" + Logic.formatHours(status.overTenths) + " over" }));
+      kids.push(el("span", { class: "week-goal-chip", text: "+" + Logic.formatHours(status.overTenths) + " units over" }));
     }
     if (!compact && model.report.streak > 0) {
       const count = model.report.streak;
@@ -1258,10 +1265,10 @@
       ]));
     }
     if (!compact) {
-      const best = el("p", { class: "week-goal-meta", text: "Best week " + Logic.formatHours(model.report.bestTenths) + " hrs" });
+      const best = el("p", { class: "week-goal-meta", text: "Best week " + Logic.formatHours(model.report.bestTenths) + " units" });
       if (model.report.newRecord) best.append(el("span", { class: "week-goal-record", text: "New record!" }));
       kids.push(best);
-      kids.push(el("p", { class: "week-goal-open", text: "+" + open + " open" }));
+      kids.push(el("p", { class: "week-goal-open", text: "+" + open + " units open" }));
     }
     return el("div", { class: "week-goal-face week-goal-front" }, kids);
   }
@@ -1282,11 +1289,12 @@
     node.classList.toggle("is-celebrate", celebrate);
     node.classList.toggle("week-goal-compact", compact);
     const paid = Logic.formatHours(hours.paidTenths);
+    const countdownWords = status.next
+      ? Logic.formatHours(status.remainTenths) + " units to " + (tier ? status.next.name : "40")
+      : (tier ? tier.name : "Flagged units this week");
     const label = goalCountdown
-      ? "Countdown. " + (status.next
-        ? Logic.formatHours(status.remainTenths) + " hours to " + (tier ? status.next.name : "40")
-        : (tier ? tier.name : "Flagged this week"))
-      : "Flagged this week: " + paid + " hrs";
+      ? "Countdown. " + countdownWords
+      : "Flagged units this week: " + paid + " units";
     node.setAttribute("role", "button");
     node.setAttribute("tabindex", "0");
     node.setAttribute("aria-pressed", goalCountdown ? "true" : "false");
