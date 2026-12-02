@@ -1,23 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
   <rect width="180" height="180" fill="#3A4654"/>
-  <g transform="translate(62 78) rotate(45)" fill="#ffffff">
-    <path fill-rule="evenodd" d="M-38 -78 h76 a18 18 0 0 1 18 18 v26 a18 18 0 0 1 -18 18 h-76 a18 18 0 0 1 -18 -18 v-26 a18 18 0 0 1 18 -18 z M-14 -96 h28 v46 a14 14 0 0 1 -28 0 z"/>
-    <rect x="-17" y="-24" width="34" height="62" rx="8"/>
-    <ellipse cx="0" cy="48" rx="28" ry="22"/>
+  <g transform="translate(64 78) rotate(-45)">
+    <rect x="-50" y="-17" width="78" height="34" rx="17" fill="#ffffff"/>
+    <circle cx="40" cy="0" r="26" fill="#ffffff"/>
+    <circle cx="58" cy="0" r="14" fill="#3A4654"/>
   </g>
-  <g transform="translate(112 118) rotate(-8)">
-    <rect x="-2" y="2" width="5" height="48" rx="2" fill="#ffffff"/>
-    <rect x="4" y="0" width="16" height="14" fill="#ffffff"/>
-    <rect x="20" y="0" width="16" height="14" fill="#111111"/>
-    <rect x="36" y="0" width="16" height="14" fill="#ffffff"/>
-    <rect x="52" y="0" width="16" height="14" fill="#111111"/>
-    <rect x="4" y="14" width="16" height="14" fill="#111111"/>
-    <rect x="20" y="14" width="16" height="14" fill="#ffffff"/>
-    <rect x="36" y="14" width="16" height="14" fill="#111111"/>
-    <rect x="52" y="14" width="16" height="14" fill="#ffffff"/>
-    <rect x="4" y="28" width="16" height="14" fill="#ffffff"/>
-    <rect x="20" y="28" width="16" height="14" fill="#111111"/>
-    <rect x="36" y="28" width="16" height="14" fill="#ffffff"/>
-    <rect x="52" y="28" width="16" height="14" fill="#111111"/>
+  <g transform="translate(104 116)">
+    <rect x="0" y="2" width="4" height="36" rx="2" fill="#ffffff"/>
+    <rect x="4" y="0" width="48" height="36" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+    <rect x="6" y="2" width="11" height="10.5" fill="#ffffff"/>
+    <rect x="17" y="2" width="11" height="10.5" fill="#111111"/>
+    <rect x="28" y="2" width="11" height="10.5" fill="#ffffff"/>
+    <rect x="39" y="2" width="11" height="10.5" fill="#111111"/>
+    <rect x="6" y="12.5" width="11" height="10.5" fill="#111111"/>
+    <rect x="17" y="12.5" width="11" height="10.5" fill="#ffffff"/>
+    <rect x="28" y="12.5" width="11" height="10.5" fill="#111111"/>
+    <rect x="39" y="12.5" width="11" height="10.5" fill="#ffffff"/>
+    <rect x="6" y="23" width="11" height="10.5" fill="#ffffff"/>
+    <rect x="17" y="23" width="11" height="10.5" fill="#111111"/>
+    <rect x="28" y="23" width="11" height="10.5" fill="#ffffff"/>
+    <rect x="39" y="23" width="11" height="10.5" fill="#111111"/>
   </g>
 </svg>
