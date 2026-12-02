@@ -916,7 +916,7 @@
   function legalNote() {
     return el("p", {
       class: "legal-note",
-      text: "Personal tool, not affiliated with Firestone. This account stores the vehicle year, make, and model, the job names, and the hours. Photos are read on this phone and are not saved or uploaded. The customer area is blocked on this phone before the photo is read."
+      text: "Personal tool, not affiliated with Firestone. This account stores the vehicle year, make, and model, the job names, and the hours. Photos are not saved. Only a blocked copy may be sent to the reader, and it is not stored. The customer area is blocked on this phone before the photo is read."
     });
   }
 
@@ -3283,12 +3283,15 @@
 
   const PRIVACY_KEY = "work-order-privacy-block";
   let privacySources = [];
+  let privacyPreviewUrls = [];
 
   function releasePrivacySources() {
     privacySources.forEach((canvas) => {
       if (canvas) canvas.width = 0;
     });
     privacySources = [];
+    privacyPreviewUrls.forEach((url) => URL.revokeObjectURL(url));
+    privacyPreviewUrls = [];
   }
 
   function loadPrivacyFractions() {
@@ -3451,22 +3454,21 @@
     return wrap;
   }
 
-  async function photoForReader(file) {
-    if (typeof createImageBitmap !== "function") return { image: file, release: function () {} };
+  async function pageCanvas(file) {
+    if (typeof createImageBitmap !== "function") return null;
     let bitmap = null;
     try {
       bitmap = await bitmapForReader(file);
     } catch (error) {
-      return { image: file, release: function () {} };
+      return null;
     }
-    const canvases = [];
     try {
       const size = Logic.ocrReaderSize(bitmap.width, bitmap.height, 2000);
       const canvas = document.createElement("canvas");
       canvas.width = size.width;
       canvas.height = size.height;
       const context = canvas.getContext("2d", { alpha: false });
-      if (!context) return { image: file, release: function () {} };
+      if (!context) return null;
       context.drawImage(bitmap, 0, 0, size.width, size.height);
       const probe = cloneCanvas(canvas);
       grayscaleCanvas(probe);
@@ -3477,18 +3479,46 @@
       const straight = Math.abs(angle) >= 0.5 ? rotateCanvas(canvas, -angle) : canvas;
       const page = cropToPaper(straight);
       const source = cloneCanvas(page);
-      const blocked = cloneCanvas(source);
-      const blockedContext = blocked.getContext("2d", { alpha: false });
-      if (blockedContext) paintPrivacyBlock(blockedContext, Logic.privacyBlock(blocked.width, blocked.height, loadPrivacyFractions()));
-      const previewUrl = blocked.toDataURL("image/jpeg", 0.72);
-      const prepared = cloneCanvas(blocked);
-      grayscaleCanvas(prepared);
-      suppressGlare(prepared);
-      flattenLighting(prepared);
-      thresholdCanvas(prepared);
-      canvases.push(canvas, page, blocked, prepared);
-      if (straight !== canvas && straight !== page) canvases.push(straight);
-      const crop = Logic.vehicleDetailCrop(prepared.width, prepared.height);
+      canvas.width = 0;
+      if (page !== canvas) page.width = 0;
+      if (straight !== canvas && straight !== page) straight.width = 0;
+      return source;
+    } finally {
+      if (bitmap && typeof bitmap.close === "function") bitmap.close();
+    }
+  }
+
+  function blockedBlob(source) {
+    const copy = cloneCanvas(source);
+    const context = copy.getContext("2d", { alpha: false });
+    if (context) paintPrivacyBlock(context, Logic.privacyBlock(copy.width, copy.height, loadPrivacyFractions()));
+    return new Promise((resolve) => {
+      copy.toBlob((blob) => {
+        copy.width = 0;
+        copy.height = 0;
+        if (blob) blob.privacyBlocked = true;
+        resolve(blob);
+      }, "image/jpeg", 0.85);
+    });
+  }
+
+  async function photoForReader(file) {
+    const source = await pageCanvas(file);
+    if (!source) return { image: file, previewUrl: "", source: null, release: function () {} };
+    const canvases = [];
+    const blocked = cloneCanvas(source);
+    const blockedContext = blocked.getContext("2d", { alpha: false });
+    if (!file.privacyBlocked && blockedContext) {
+      paintPrivacyBlock(blockedContext, Logic.privacyBlock(blocked.width, blocked.height, loadPrivacyFractions()));
+    }
+    const previewUrl = file.privacyBlocked ? "" : blocked.toDataURL("image/jpeg", 0.72);
+    const prepared = cloneCanvas(file.privacyBlocked ? source : blocked);
+    grayscaleCanvas(prepared);
+    suppressGlare(prepared);
+    flattenLighting(prepared);
+    thresholdCanvas(prepared);
+    canvases.push(blocked, prepared);
+    const crop = Logic.vehicleDetailCrop(prepared.width, prepared.height);
       const vehicleCanvas = document.createElement("canvas");
       vehicleCanvas.width = Math.max(1, crop.width * crop.scale);
       vehicleCanvas.height = Math.max(1, crop.height * crop.scale);
@@ -3524,17 +3554,15 @@
         vehicleImage: vehicleImage,
         articleImage: articleImage,
         previewUrl: previewUrl,
-        source: source,
+        source: null,
         release: function () {
+          canvases.push(source);
           canvases.forEach((item) => {
             item.width = 0;
             item.height = 0;
           });
         }
       };
-    } finally {
-      if (bitmap && typeof bitmap.close === "function") bitmap.close();
-    }
   }
 
   async function readWorkOrderPhotos(files, onProgress) {
@@ -3613,6 +3641,91 @@
     privacySources = sources;
     const merged = Logic.mergeWorkOrders(parts);
     merged.previews = previews;
+    return merged;
+  }
+
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const value = String(reader.result || "");
+        const comma = value.indexOf(",");
+        resolve(comma >= 0 ? value.slice(comma + 1) : value);
+      };
+      reader.onerror = () => reject(reader.error || new Error("Could not read the photo."));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function readVision(file) {
+    if (!file || file.privacyBlocked !== true) return null;
+    const session = state.session;
+    const token = session && session.access_token ? session.access_token : "";
+    const cfg = window.WORK_ORDER_CONFIG || {};
+    const base = String(cfg.SUPABASE_URL || "").trim().replace(/\/$/, "");
+    if (!token || !base) return null;
+    const image = await blobToBase64(file);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    let response;
+    try {
+      response = await fetch(base + "/functions/v1/read-ticket", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          apikey: String(cfg.SUPABASE_ANON_KEY || ""),
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ image: image }),
+        signal: controller.signal
+      });
+    } catch (error) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!response.ok) return null;
+    try {
+      const payload = await response.json();
+      return Logic.visionToParsed(payload);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  async function readBlockedPhotos(files, onProgress) {
+    releasePrivacySources();
+    const parts = [];
+    const previews = [];
+    let usedGoogle = false;
+    let usedPhone = false;
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
+      onProgress({ index: index, count: files.length, progress: 0 });
+      if (file) previews.push(URL.createObjectURL(file));
+      let vision = null;
+      if (file && file.privacyBlocked === true) {
+        try {
+          vision = await readVision(file);
+        } catch (error) {
+          vision = null;
+        }
+      }
+      if (vision && (vision.jobs || []).some((job) => job && job.tenths > 0)) {
+        usedGoogle = true;
+        parts.push(vision);
+        continue;
+      }
+      usedPhone = true;
+      const local = await readWorkOrderPhotos([file], function () {});
+      parts.push(local);
+    }
+    const merged = Logic.mergeWorkOrders(parts);
+    privacyPreviewUrls = previews.slice();
+    merged.previews = previews.length ? previews : (merged.previews || []);
+    if (usedGoogle && usedPhone) merged.reader = "Google and this phone";
+    else if (usedGoogle) merged.reader = "Google";
+    else merged.reader = "This phone";
     return merged;
   }
 
@@ -3812,6 +3925,14 @@
           : "Type the jobs here, or use Add ticket or Camera to read a photo and save it in one step."
       }),
       review && review.previews && review.previews.length ? privacyPreview(review.previews) : null,
+      review && review.reader ? el("p", {
+        class: "reader-note",
+        text: review.reader === "Google"
+          ? "Read by Google"
+          : review.reader === "This phone"
+            ? "Read on this phone"
+            : "Read by Google and this phone"
+      }) : null,
       el("button", {
         type: "button",
         class: "button-small",
@@ -4269,7 +4390,90 @@
     }
   }
 
+  let privacyQueue = [];
+
+  function beginPrivacy(files) {
+    privacyQueue = privacyQueue.concat(Array.from(files || []));
+    state.addChoice = false;
+    state.addAnother = false;
+    if (!state.privacyGate) showNextPrivacy();
+  }
+
+  async function showNextPrivacy() {
+    const file = privacyQueue.shift();
+    if (!file) {
+      state.privacyGate = null;
+      if (pageShots.length >= 2 || pageBatch) finishPages();
+      else if (pageShots.length === 1) {
+        state.addAnother = true;
+        render();
+      } else {
+        render();
+      }
+      return;
+    }
+    setStatus("Covering the customer area…");
+    state.privacyGate = null;
+    state.addAnother = false;
+    render();
+    const source = await pageCanvas(file);
+    if (!source) {
+      privacyQueue = [];
+      setStatus("");
+      setError("Couldn't open that photo.");
+      render();
+      return;
+    }
+    releasePrivacySources();
+    privacySources = [source];
+    state.privacyGate = { previewUrl: blockedPreviewUrl(source, loadPrivacyFractions()) };
+    setStatus("");
+    render();
+  }
+
+  async function acceptPrivacy() {
+    const source = privacySources[0];
+    if (!source || !source.width) return;
+    const blob = await blockedBlob(source);
+    releasePrivacySources();
+    state.privacyGate = null;
+    if (!blob || blob.privacyBlocked !== true) {
+      setError("Couldn't cover that photo.");
+      render();
+      return;
+    }
+    pageShots.push(blob);
+    if (privacyQueue.length) {
+      showNextPrivacy();
+      return;
+    }
+    state.addChoice = false;
+    if (pageShots.length >= 2 || pageBatch) {
+      finishPages();
+      return;
+    }
+    state.addAnother = true;
+    render();
+  }
+
+  function cancelPrivacy() {
+    privacyQueue = [];
+    releasePrivacySources();
+    state.privacyGate = null;
+    setStatus("");
+    if (pageShots.length) state.addAnother = true;
+    render();
+  }
+
   function photoSheets() {
+    if (state.privacyGate) {
+      return el("div", { class: "page-sheet privacy-gate" }, [
+        el("p", { text: "Customer area blocked" }),
+        privacyPreview([state.privacyGate.previewUrl]),
+        el("button", { type: "button", class: "button-primary", text: "Continue", onclick: () => acceptPrivacy() }),
+        el("button", { type: "button", class: "text-button", text: "Cancel", onclick: () => cancelPrivacy() })
+      ]);
+    }
     if (state.addChoice) {
       return el("div", { class: "page-sheet" }, [
         el("p", { text: state.error || (pageTicket ? "Add a photo to this ticket" : "Add from photos") }),
@@ -4400,41 +4604,14 @@
     const files = Array.from(cameraInput.files || []);
     cameraInput.value = "";
     if (!files.length || state.saving) return;
-    pageShots.push(files[0]);
-    state.addChoice = false;
-    if (pageShots.length >= 2) {
-      finishPages();
-      return;
-    }
-    state.addAnother = true;
-    render();
+    beginPrivacy([files[0]]);
   }
 
   function onLibraryPhotos() {
     const files = Array.from(photoInput.files || []);
     photoInput.value = "";
     if (!files.length || state.saving) return;
-    if (pageBatch || pageShots.length) {
-      const ticket = pageTicket;
-      const prior = pageShots.slice();
-      pageShots = [];
-      state.addChoice = false;
-      state.addAnother = false;
-      pageBatch = false;
-      readChosenPhotos(prior.concat(files), ticket);
-      return;
-    }
-    if (files.length === 1) {
-      pageShots = [files[0]];
-      state.addChoice = false;
-      state.addAnother = true;
-      render();
-      return;
-    }
-    const ticket = pageTicket;
-    pageTicket = null;
-    state.addChoice = false;
-    readChosenPhotos(files, ticket);
+    beginPrivacy(files);
   }
 
   function finishPages() {
@@ -4457,7 +4634,7 @@
     setStatus("Reading photo…");
     render();
     try {
-      const parsed = await readWorkOrderPhotos(files, (update) => {
+      const parsed = await readBlockedPhotos(files, (update) => {
         const current = (update.index || 0) + 1;
         const count = update.count || files.length;
         const percent = Math.round((update.progress || 0) * 100);
@@ -4502,6 +4679,7 @@
       return;
     }
     draft.previews = (parsed && parsed.previews) || [];
+    draft.reader = (parsed && parsed.reader) || "";
     showReadingReview(draft);
   }
 

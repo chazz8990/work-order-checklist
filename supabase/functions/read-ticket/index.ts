@@ -128,7 +128,7 @@ Deno.serve(async (req: Request) => {
   }
   if (!image || image.length > 6000000) return json(413, { error: "image_size" });
 
-  const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(key);
+  const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + encodeURIComponent(key);
   let response: Response;
   try {
     response = await fetch(endpoint, {
@@ -136,14 +136,15 @@ Deno.serve(async (req: Request) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{
+          role: "user",
           parts: [
             { text: PROMPT },
-            { inline_data: { mime_type: "image/jpeg", data: image } }
+            { inlineData: { mimeType: "image/jpeg", data: image } }
           ]
         }],
         generationConfig: {
-          temperature: 0,
-          responseMimeType: "application/json"
+          responseMimeType: "application/json",
+          thinkingConfig: { thinkingLevel: "MINIMAL" }
         }
       })
     });
