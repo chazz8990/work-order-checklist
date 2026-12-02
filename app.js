@@ -1703,6 +1703,33 @@
     document.querySelectorAll(".ticket-summary").forEach((node) => {
       node.setAttribute("aria-label", "Total " + Logic.formatHours(total) + " hours. Done " + Logic.formatHours(done) + ". Left " + Logic.formatHours(left) + ".");
     });
+    document.querySelectorAll(".status-badge").forEach((node) => {
+      node.textContent = Logic.statusLabel(ticket);
+    });
+  }
+
+  function arrangeChecklist(list, jobs) {
+    if (!list) return;
+    const order = Logic.checklistOrder(jobs);
+    const rows = new Map([...list.querySelectorAll(":scope > .job")].map((row) => [row.getAttribute("data-job-id"), row]));
+    const before = new Map();
+    rows.forEach((row, id) => before.set(id, row.getBoundingClientRect()));
+    order.forEach((job) => {
+      const row = rows.get(job.id);
+      if (row) list.append(row);
+    });
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    rows.forEach((row, id) => {
+      const start = before.get(id);
+      const end = row.getBoundingClientRect();
+      const dy = start.top - end.top;
+      if (reduced || Math.abs(dy) < 1) return;
+      row.style.transition = "none";
+      row.style.transform = "translate3d(0," + dy + "px,0)";
+      row.getBoundingClientRect();
+      row.style.transition = "transform 220ms ease";
+      row.style.transform = "";
+    });
   }
 
   function paintTicket(ticket) {
@@ -1768,6 +1795,7 @@
     job.checkedAt = next ? new Date().toISOString() : null;
     row.classList.toggle("is-checked", next);
     paintTotals(ticket);
+    arrangeChecklist(row.closest(".job-list"), ticket.jobs);
     setStatus("Saving…");
     let saved = false;
     try {
@@ -1781,6 +1809,7 @@
       job.checked = !next;
       job.checkedAt = previousAt;
       paintTicket(ticket);
+      arrangeChecklist(row.closest(".job-list"), ticket.jobs);
       setStatus("");
       setError(error.message || "Could not save the check.");
     } finally {
@@ -1789,8 +1818,6 @@
     if (saved && finishing && allJobsChecked(ticket) && Logic.ticketList(ticket) === "open") {
       await offerFinish(ticket);
       if (currentRoute().name === "ticket") render();
-    } else if (saved && !next) {
-      render();
     }
   }
 
@@ -2803,7 +2830,7 @@
     }
     const total = Logic.ticketTenths(ticket);
     const done = Logic.doneTenths(ticket);
-    const rows = ticket.jobs.map((job) => {
+    const rows = Logic.checklistOrder(ticket.jobs).map((job) => {
       const box = el("input", { type: "checkbox", checked: job.checked });
       const row = el("div", {
         class: job.checked ? "job is-checked" : "job",

@@ -180,10 +180,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261202ao/);
-assert.match(index, /logic\.js\?v=20261202ao/);
-assert.match(index, /app\.js\?v=20261202ao/);
-assert.match(index, /styles\.css\?v=20261202ao/);
+assert.match(index, /config\.js\?v=20261202ap/);
+assert.match(index, /logic\.js\?v=20261202ap/);
+assert.match(index, /app\.js\?v=20261202ap/);
+assert.match(index, /styles\.css\?v=20261202ap/);
 assert.match(app, /function goHome\(\)/);
 assert.match(app, /function askUncheck\(name\)/);
 assert.match(app, /text: "Uncheck"/);
@@ -525,6 +525,18 @@ writes.forEach((write) => {
 });
 assert.deepStrictEqual(["c", "a", "b"].map((id, index) => sim.get(id) === index), [true, true, true]);
 assert.strictEqual(logic.positionWrites(orderJobs, ["a", "b", "c"]).length, 0);
+const paper = [
+  { id: "a", position: 0, checked: false },
+  { id: "b", position: 1, checked: true },
+  { id: "c", position: 2, checked: false },
+  { id: "d", position: 3, checked: true }
+];
+assert.deepStrictEqual(logic.checklistOrder(paper).map((job) => job.id), ["a", "c", "b", "d"]);
+paper[1].checked = false;
+assert.deepStrictEqual(logic.checklistOrder(paper).map((job) => job.id), ["a", "b", "c", "d"]);
+assert.deepStrictEqual(paper.map((job) => job.position), [0, 1, 2, 3]);
+assert.match(app, /arrangeChecklist/);
+assert.match(app, /Logic\.checklistOrder\(ticket\.jobs\)/);
 assert.strictEqual(logic.dropSlot([10, 40, 70], 0, 55), 1);
 assert.strictEqual(logic.dropSlot([10, 40, 70], 1, 80), 2);
 assert.strictEqual(logic.dropSlot([10, 40, 70], 2, 5), 0);
