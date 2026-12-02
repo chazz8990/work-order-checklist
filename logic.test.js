@@ -180,10 +180,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261202al/);
-assert.match(index, /logic\.js\?v=20261202al/);
-assert.match(index, /app\.js\?v=20261202al/);
-assert.match(index, /styles\.css\?v=20261202al/);
+assert.match(index, /config\.js\?v=20261202am/);
+assert.match(index, /logic\.js\?v=20261202am/);
+assert.match(index, /app\.js\?v=20261202am/);
+assert.match(index, /styles\.css\?v=20261202am/);
 assert.match(app, /function goHome\(\)/);
 assert.match(app, /function askUncheck\(name\)/);
 assert.match(app, /text: "Uncheck"/);
@@ -634,8 +634,11 @@ assert.equal(logic.privacyBlock(800, 1000, { width: 0.5, height: 0.2, x: 40, y: 
 assert.deepStrictEqual(logic.privacyStep({ width: 0.55, height: 0.28 }, 1), { width: 0.57, height: 0.3 });
 assert.deepStrictEqual(logic.privacyStep({ width: 0.62, height: 0.34 }, 1), { width: 0.62, height: 0.34 });
 assert.deepStrictEqual(logic.privacyStep({ width: 0.45, height: 0.18 }, -1), { width: 0.45, height: 0.18 });
-assert.match(app, /Shrink privacy block/);
-assert.match(app, /Grow privacy block/);
+assert.doesNotMatch(app, /Shrink privacy block/);
+assert.doesNotMatch(app, /Grow privacy block/);
+assert.match(app, /Drag the corner to resize it/);
+assert.match(styles, /\.privacy-gate \.privacy-preview \{[^}]*height: auto;/);
+assert.doesNotMatch(styles, /max-height:\s*52vh/);
 assert.match(app, /start\.width \+ \(ev\.clientX - originX\)/);
 assert.match(app, /pageShots\.length >= 2/);
 assert.match(app, /beginPrivacy\(files\)/);

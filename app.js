@@ -3262,21 +3262,10 @@
   }
 
   async function bitmapForReader(file) {
-    const header = new Uint8Array(await file.slice(0, 512 * 1024).arrayBuffer());
-    const dims = Logic.imageSizeFromBytes(header);
-    const options = {};
-    if (dims) {
-      const size = Logic.ocrImageSize(dims.width, dims.height, 2000);
-      if (size.width < dims.width || size.height < dims.height) {
-        options.resizeWidth = size.width;
-        options.resizeHeight = size.height;
-        options.resizeQuality = "high";
-      }
-    }
+    const oriented = { imageOrientation: "from-image" };
     try {
-      return options.resizeWidth ? await createImageBitmap(file, options) : await createImageBitmap(file);
+      return await createImageBitmap(file, oriented);
     } catch (error) {
-      if (!options.resizeWidth) throw error;
       return createImageBitmap(file);
     }
   }
@@ -3389,10 +3378,6 @@
     return next;
   }
 
-  function applyPrivacyStep(direction) {
-    applyPrivacySize(Logic.privacyStep(loadPrivacyFractions(), direction));
-  }
-
   function privacyPreview(urls) {
     const wrap = el("div", { class: "privacy-previews" });
     const fractions = loadPrivacyFractions();
@@ -3441,25 +3426,9 @@
       frame.append(image, handle);
       wrap.append(frame);
     });
-    wrap.append(el("div", { class: "privacy-size" }, [
-      el("button", {
-        type: "button",
-        class: "button-small privacy-step",
-        text: "\u2212",
-        "aria-label": "Shrink privacy block",
-        onclick: () => applyPrivacyStep(-1)
-      }),
-      el("button", {
-        type: "button",
-        class: "button-small privacy-step",
-        text: "+",
-        "aria-label": "Grow privacy block",
-        onclick: () => applyPrivacyStep(1)
-      })
-    ]));
     wrap.append(el("p", {
       class: "privacy-note",
-      text: "Customer details are blocked on this phone. The block stays in the top-left corner. Drag the corner, or use minus and plus, to resize it. This phone remembers the size."
+      text: "Customer details are blocked on this phone. The block stays in the top-left corner. Drag the corner to resize it. This phone remembers the size."
     }));
     return wrap;
   }
