@@ -881,9 +881,9 @@
     }
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
-      el("a", { class: "brand", href: "#" }, [
-        el("img", { class: "brand-mark", src: "icon.svg?v=20261202v", alt: "", width: "28", height: "28" }),
-        "Work orders"
+      el("a", { class: "brand", href: "#", "aria-label": "Flagged time" }, [
+        el("img", { class: "brand-mark", src: "icon.svg?v=20261202x", alt: "", width: "28", height: "28" }),
+        el("span", { class: "brand-name", text: "Flagged time" })
       ]),
       signedIn ? weekGoalCard(true) : null,
       el("div", { class: "top-actions" }, actions)
