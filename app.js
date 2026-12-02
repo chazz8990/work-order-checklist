@@ -594,14 +594,18 @@
     slate: "#3A4654",
     navy: "#0E2744",
     charcoal: "#2C2C2C",
-    black: "#111111"
+    black: "#111111",
+    purple: "#3B2A5A",
+    green: "#0f3d2e"
   };
 
   const THEME_CHOICES = [
     { id: "navy", name: "Navy" },
     { id: "charcoal", name: "Charcoal & orange" },
     { id: "black", name: "Black & red" },
-    { id: "slate", name: "Slate & blue" }
+    { id: "slate", name: "Slate & blue" },
+    { id: "purple", name: "Purple" },
+    { id: "green", name: "Original green" }
   ];
 
   function currentTheme() {
@@ -615,6 +619,15 @@
     try { localStorage.setItem("work-order-theme", id); } catch (error) { /* storage can be blocked */ }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", THEME_BARS[id]);
+  }
+
+  function applySavedTheme() {
+    let id = "slate";
+    try {
+      const saved = localStorage.getItem("work-order-theme");
+      if (saved && THEME_BARS[saved]) id = saved;
+    } catch (error) { /* keep the default scheme */ }
+    applyTheme(id);
   }
 
   function themeMark(on) {
@@ -1445,6 +1458,60 @@
     });
   }
 
+  function askUncheck(name) {
+    const label = "Uncheck " + (Logic.cleanText(name) || "this job") + "?";
+    return new Promise((resolve) => {
+      let settled = false;
+      const returnFocus = document.activeElement;
+      const uncheck = el("button", { type: "button", class: "button-primary", text: "Uncheck" });
+      const cancel = el("button", { type: "button", class: "button-small", text: "Cancel" });
+      const title = el("p", { id: "uncheck-title", text: label });
+      const dialog = el("div", {
+        class: "confirm-layer is-pop",
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-labelledby": "uncheck-title"
+      }, [
+        el("div", { class: "confirm-card is-pop" }, [
+          title,
+          el("div", { class: "confirm-actions" }, [uncheck, cancel])
+        ])
+      ]);
+      const buttons = [uncheck, cancel];
+      function finish(value) {
+        if (settled) return;
+        settled = true;
+        dialog.remove();
+        if (returnFocus && typeof returnFocus.focus === "function") returnFocus.focus();
+        resolve(value);
+      }
+      uncheck.addEventListener("click", () => finish(true));
+      cancel.addEventListener("click", () => finish(false));
+      dialog.addEventListener("click", (event) => {
+        if (event.target === dialog) finish(false);
+      });
+      dialog.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          finish(false);
+          return;
+        }
+        if (event.key !== "Tab") return;
+        const first = buttons[0];
+        const last = buttons[buttons.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      });
+      document.body.append(dialog);
+      cancel.focus();
+    });
+  }
+
   function askChoice(message, choices) {
     return new Promise((resolve) => {
       let settled = false;
@@ -1588,6 +1655,16 @@
       if (!reopened) return false;
     }
     return true;
+  }
+
+  async function confirmUncheck(ticket, job, row) {
+    const ok = await askUncheck(job.name);
+    if (!ok) {
+      restoreCheckBox(row, true);
+      return;
+    }
+    restoreCheckBox(row, false);
+    await saveCheck(ticket, job, false, row);
   }
 
   async function saveCheck(ticket, job, next, row) {
@@ -2703,6 +2780,11 @@
       ]);
       box.addEventListener("change", () => {
         if (box.checked === job.checked) return;
+        if (!box.checked && job.checked) {
+          box.checked = true;
+          confirmUncheck(ticket, job, row);
+          return;
+        }
         saveCheck(ticket, job, box.checked, row);
       });
       return row;
@@ -3596,7 +3678,19 @@
   function syncTopbarHeight() {
     const bar = document.querySelector(".topbar");
     if (!bar) return;
-    document.documentElement.style.setProperty("--topbar-height", bar.offsetHeight + "px");
+    const pad = parseFloat(getComputedStyle(bar).paddingTop) || 0;
+    const row = Math.round(bar.offsetHeight - pad);
+    if (row < 1) return;
+    document.documentElement.style.setProperty("--topbar-row", row + "px");
+  }
+
+  function markStandalone() {
+    let standalone = window.navigator.standalone === true;
+    try {
+      if (window.matchMedia("(display-mode: standalone)").matches) standalone = true;
+      if (window.matchMedia("(display-mode: fullscreen)").matches) standalone = true;
+    } catch (error) { /* keep the navigator flag */ }
+    document.documentElement.classList.toggle("is-standalone", standalone);
   }
 
   async function refresh() {
@@ -3658,6 +3752,11 @@
     if (document.visibilityState === "hidden") {
       if (dragSession) dragSession.finish(dragSession.tracking);
       return;
+    }
+    if (document.visibilityState === "visible") {
+      markStandalone();
+      syncTopbarHeight();
+      requestAnimationFrame(syncTopbarHeight);
     }
     if (!state.session || state.editing || state.passwordSetup || reorderDepth > 0) return;
     refresh();
@@ -4039,14 +4138,22 @@
     if (Logic.needsPasswordSetup(authCallback, "")) state.passwordSetup = true;
     window.addEventListener("hashchange", onHashChange);
     document.addEventListener("visibilitychange", onVisible);
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener("resize", applySideBand);
-    }
-    let lastScreen = screenMode();
-    applySideBand();
-    window.addEventListener("resize", () => {
+    const remeasureTopbar = () => {
+      markStandalone();
       applySideBand();
       syncTopbarHeight();
+      requestAnimationFrame(syncTopbarHeight);
+    };
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", remeasureTopbar);
+    }
+    window.addEventListener("orientationchange", remeasureTopbar);
+    window.addEventListener("pageshow", remeasureTopbar);
+    let lastScreen = screenMode();
+    markStandalone();
+    applySideBand();
+    window.addEventListener("resize", () => {
+      remeasureTopbar();
       const next = screenMode();
       if (next === lastScreen) return;
       lastScreen = next;
@@ -4101,6 +4208,7 @@
   }
 
   function boot() {
+    applySavedTheme();
     if (!Logic) {
       renderStaticMessage("Checklist", "The page scripts did not load.");
       return;
