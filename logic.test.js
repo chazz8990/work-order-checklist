@@ -180,10 +180,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261202ap/);
-assert.match(index, /logic\.js\?v=20261202ap/);
-assert.match(index, /app\.js\?v=20261202ap/);
-assert.match(index, /styles\.css\?v=20261202ap/);
+assert.match(index, /config\.js\?v=20261202aq/);
+assert.match(index, /logic\.js\?v=20261202aq/);
+assert.match(index, /app\.js\?v=20261202aq/);
+assert.match(index, /styles\.css\?v=20261202aq/);
 assert.match(app, /function goHome\(\)/);
 assert.match(app, /function askUncheck\(name\)/);
 assert.match(app, /text: "Uncheck"/);
@@ -537,6 +537,31 @@ assert.deepStrictEqual(logic.checklistOrder(paper).map((job) => job.id), ["a", "
 assert.deepStrictEqual(paper.map((job) => job.position), [0, 1, 2, 3]);
 assert.match(app, /arrangeChecklist/);
 assert.match(app, /Logic\.checklistOrder\(ticket\.jobs\)/);
+const dailyTickets = [
+  { date: "2026-11-29", vehicle: "Sunday sample", jobs: [{ tenths: 4, checked: true }] },
+  { date: "2026-12-01", vehicle: "Crosstrek", jobs: [{ tenths: 15, checked: true }, { tenths: 8, checked: false }] },
+  { date: "2026-12-02", vehicle: "Silverado", jobs: [{ tenths: 67, checked: false }] },
+  { date: "2026-12-07", vehicle: "Next week", jobs: [{ tenths: 10, checked: true }] }
+];
+const daily = logic.dailyWeek(dailyTickets, "2026-12-02");
+assert.strictEqual(daily.sunday, "2026-11-29");
+assert.deepStrictEqual(daily.days.map((day) => day.date), [
+  "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"
+]);
+assert.strictEqual(daily.days[2].laborTenths, 23);
+assert.strictEqual(daily.days[2].checkedTenths, 15);
+assert.strictEqual(daily.days[2].tickets, 1);
+assert.strictEqual(daily.days[2].list[0].vehicle, "Crosstrek");
+assert.strictEqual(daily.laborTenths, 94);
+assert.strictEqual(daily.checkedTenths, 19);
+const quietDaily = logic.dailyWeek([
+  { date: "2026-12-02", vehicle: "Silverado", jobs: [{ tenths: 10, checked: false }] }
+], "2026-12-02");
+assert.ok(!quietDaily.days.some((day) => day.date === "2026-11-29"));
+assert.strictEqual(quietDaily.days.length, 6);
+assert.match(app, /text: "Daily"/);
+assert.match(app, /href: "#daily"/);
+assert.match(app, /name: "daily"/);
 assert.strictEqual(logic.dropSlot([10, 40, 70], 0, 55), 1);
 assert.strictEqual(logic.dropSlot([10, 40, 70], 1, 80), 2);
 assert.strictEqual(logic.dropSlot([10, 40, 70], 2, 5), 0);
