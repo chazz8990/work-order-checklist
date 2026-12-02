@@ -268,6 +268,27 @@ assert.strictEqual(logic.inviteScreen("a".repeat(64), "expired", ""), "signin");
 assert.strictEqual(logic.inviteScreen("a".repeat(64), "missing", ""), "signin");
 assert.strictEqual(logic.inviteScreen("a".repeat(64), "open", "signin"), "signin");
 assert.strictEqual(logic.inviteScreen("a".repeat(64), "used", "signup"), "signup");
+assert.strictEqual(logic.inviteScreen("", "", "signup"), "signup");
+const pastedCode = "b".repeat(64);
+assert.strictEqual(logic.extractInviteCode(pastedCode), pastedCode);
+assert.strictEqual(logic.extractInviteCode("  " + logic.inviteLink(pastedCode) + "  "), pastedCode);
+assert.strictEqual(logic.extractInviteCode("https://chazz8990.github.io/work-order-checklist/#invite=" + pastedCode), pastedCode);
+assert.strictEqual(logic.extractInviteCode("not-an-invite"), "");
+const savedStore = new Map();
+global.sessionStorage = {
+  getItem: (key) => savedStore.has(key) ? savedStore.get(key) : null,
+  setItem: (key, value) => savedStore.set(key, value),
+  removeItem: (key) => savedStore.delete(key)
+};
+assert.strictEqual(logic.readInviteCode("https://chazz8990.github.io/work-order-checklist/?invite=" + pastedCode), pastedCode);
+assert.strictEqual(logic.readInviteCode("https://chazz8990.github.io/work-order-checklist/"), pastedCode);
+logic.forgetInviteCode();
+assert.strictEqual(logic.readInviteCode("https://chazz8990.github.io/work-order-checklist/"), "");
+delete global.sessionStorage;
+assert.match(app, /Have an invite\? Create account/);
+assert.match(app, /extractInviteCode/);
+assert.match(app, /Make your account here:/);
+assert.match(app, /navigator\.share/);
 
 const sampleOcr = [
   "VEHICLE DETAILS",

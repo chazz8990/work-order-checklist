@@ -418,16 +418,60 @@
     return callback.type === "invite" || callback.type === "recovery";
   }
 
+  const INVITE_STORAGE_KEY = "work-order-checklist-invite";
+
+  function inviteCodePattern(code) {
+    return /^[A-Za-z0-9_-]{32,128}$/.test(String(code || ""));
+  }
+
+  function rememberInviteCode(code) {
+    if (!inviteCodePattern(code)) return;
+    try {
+      if (globalThis.sessionStorage) globalThis.sessionStorage.setItem(INVITE_STORAGE_KEY, code);
+    } catch (error) { /* storage can be blocked */ }
+  }
+
+  function storedInviteCode() {
+    try {
+      const code = globalThis.sessionStorage ? globalThis.sessionStorage.getItem(INVITE_STORAGE_KEY) : "";
+      return inviteCodePattern(code) ? code : "";
+    } catch (error) {
+      return "";
+    }
+  }
+
+  function forgetInviteCode() {
+    try {
+      if (globalThis.sessionStorage) globalThis.sessionStorage.removeItem(INVITE_STORAGE_KEY);
+    } catch (error) { /* storage can be blocked */ }
+  }
+
+  function inviteCodeFromText(text) {
+    const raw = String(text || "").trim();
+    if (inviteCodePattern(raw)) return raw;
+    const match = raw.match(/(?:\?|#|&)invite=([A-Za-z0-9_-]{32,128})/);
+    return match ? match[1] : "";
+  }
+
   function readInviteCode(href) {
     let url;
     try {
       url = pageUrl(href);
     } catch (error) {
-      return "";
+      return storedInviteCode();
     }
-    const code = url.searchParams.get("invite") || "";
-    if (!/^[A-Za-z0-9_-]{32,128}$/.test(code)) return "";
-    return code;
+    const fromQuery = inviteCodeFromText(url.search || "");
+    const fromHash = inviteCodeFromText(url.hash || "");
+    const code = fromQuery || fromHash;
+    if (code) {
+      rememberInviteCode(code);
+      return code;
+    }
+    return storedInviteCode();
+  }
+
+  function extractInviteCode(text) {
+    return inviteCodeFromText(text);
   }
 
   function createInviteCode() {
@@ -447,9 +491,9 @@
   // Which signed-out screen an invite URL should show.
   // A used, missing, or expired code opens sign-in. The status words carry no account details.
   function inviteScreen(code, status, choice) {
-    if (!code) return "signin";
     if (choice === "signin") return "signin";
     if (choice === "signup") return "signup";
+    if (!code) return "signin";
     if (status === "unknown") return "checking";
     if (status === "open" || status === "unavailable") return "signup";
     return "signin";
@@ -1847,6 +1891,8 @@
     readAuthCallback,
     needsPasswordSetup,
     readInviteCode,
+    extractInviteCode,
+    forgetInviteCode,
     createInviteCode,
     inviteLink,
     inviteScreen,
