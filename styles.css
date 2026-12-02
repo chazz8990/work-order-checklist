@@ -548,6 +548,63 @@ h3 {
   font-weight: 700;
 }
 
+.week-nav {
+  display: flex;
+  gap: 0.45rem;
+  margin: 0 0 0.8rem;
+}
+
+.week-nav .button-small,
+.week-nav .is-disabled {
+  flex: 1;
+  text-align: center;
+  text-decoration: none;
+}
+
+.week-nav .is-disabled {
+  opacity: 0.45;
+}
+
+.day-list { display: flex; flex-direction: column; gap: 0.45rem; margin: 0 0 0.9rem; }
+
+.day-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.05rem 0.8rem;
+  width: 100%;
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  background: var(--paper);
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.day-row.is-open { border-color: var(--accent); }
+
+.day-row.is-empty { color: var(--muted); }
+
+.day-name { font-weight: 800; }
+
+.day-meta,
+.day-checked {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.day-hrs {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  font-weight: 800;
+}
+
+.day-empty { margin: 0 0 0.2rem 0.2rem; color: var(--muted); font-weight: 700; }
+
+.day-ticket { margin-left: 0.7rem; }
+
 .ticket-link {
   display: grid;
   grid-template-columns: 1fr auto;

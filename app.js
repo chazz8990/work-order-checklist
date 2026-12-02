@@ -127,6 +127,10 @@
     if (!id || isAuthHash(id)) return { name: "history" };
     if (id === "new") return { name: "new" };
     if (id === "invites") return { name: "invites" };
+    if (id === "daily" || id.indexOf("daily/") === 0) {
+      const parts = id.split("/");
+      return { name: "daily", sunday: parts[1] || "", day: parts[2] || "" };
+    }
     return { name: "ticket", id };
   }
 
@@ -769,6 +773,7 @@
     let current = null;
     if (route.name === "history") current = bar.querySelector(".top-home");
     else if (route.name === "new") current = bar.querySelector("[data-nav='add']");
+    else if (route.name === "daily") current = bar.querySelector("[data-nav='daily']");
     else if (route.name === "invites") current = bar.querySelector(".menu-button");
     if (!current) return;
     current.classList.add("is-active");
@@ -837,6 +842,7 @@
     const route = currentRoute();
     const onHome = route.name === "history";
     const onAdd = route.name === "new";
+    const onDaily = route.name === "daily";
     const actions = [
       el("a", {
         class: "top-link top-home" + (onHome ? " is-active" : ""),
@@ -845,6 +851,15 @@
         "aria-current": onHome ? "page" : false
       })
     ];
+    if (signedIn && !state.passwordSetup) {
+      actions.push(el("a", {
+        class: "top-link" + (onDaily ? " is-active" : ""),
+        href: "#daily",
+        text: "Daily",
+        "data-nav": "daily",
+        "aria-current": onDaily ? "page" : false
+      }));
+    }
     if (signedIn && !state.passwordSetup) {
       actions.push(el("button", {
         type: "button",
@@ -1496,6 +1511,61 @@
   function drawHistory() {
     document.title = "Work orders";
     return shell(historyBlocks());
+  }
+
+  function drawDaily(route) {
+    document.title = "Daily · Work orders";
+    const today = Logic.chicagoDate(new Date());
+    const requested = route && route.sunday && Logic.parseCivilDate(route.sunday) ? route.sunday : today;
+    const week = Logic.dailyWeek(state.tickets, requested);
+    const currentSunday = Logic.payWeekSunday(today);
+    const nextSunday = Logic.addDays(week.sunday, 7);
+    const canNext = nextSunday <= currentSunday;
+    const selected = route && route.day && week.days.some((day) => day.date === route.day) ? route.day : "";
+    const nav = el("div", { class: "week-nav" }, [
+      el("a", { class: "button-small", href: "#daily/" + Logic.addDays(week.sunday, -7), text: "Previous week" }),
+      canNext
+        ? el("a", { class: "button-small", href: "#daily/" + nextSunday, text: "Next week" })
+        : el("span", { class: "button-small is-disabled", text: "Next week" })
+    ]);
+    const days = el("div", { class: "day-list" });
+    week.days.forEach((day) => {
+      const open = day.date === selected;
+      const row = el("button", {
+        type: "button",
+        class: "day-row" + (open ? " is-open" : "") + (day.laborTenths ? "" : " is-empty"),
+        "aria-expanded": open ? "true" : "false",
+        onclick: () => {
+          location.hash = open ? "daily/" + week.sunday : "daily/" + week.sunday + "/" + day.date;
+        }
+      }, [
+        el("span", { class: "day-name", text: day.heading }),
+        el("span", { class: "day-meta", text: day.tickets + (day.tickets === 1 ? " ticket" : " tickets") }),
+        el("span", { class: "day-hrs", text: Logic.formatHours(day.laborTenths) + " hrs" }),
+        el("span", { class: "day-checked", text: Logic.formatHours(day.checkedTenths) + " checked" })
+      ]);
+      days.append(row);
+      if (!open) return;
+      if (!day.list.length) {
+        days.append(el("p", { class: "day-empty", text: "No tickets this day." }));
+        return;
+      }
+      day.list.forEach((ticket) => {
+        days.append(el("a", { class: "ticket-link day-ticket", href: "#" + ticket.id }, [
+          el("span", { class: "vehicle", text: ticket.vehicle }),
+          el("span", { class: "meta", text: Logic.formatHours(Logic.doneTenths(ticket)) + " checked" }),
+          el("span", { class: "hrs", text: Logic.formatHours(Logic.ticketTenths(ticket)) + " hrs" })
+        ]));
+      });
+    });
+    return shell([
+      el("h1", { text: "Daily" }),
+      el("p", { class: "lede", text: week.label + ". Hours are every job on the ticket. Checked is what is already flagged off." }),
+      nav,
+      days,
+      el("p", { class: "week-total", text: "Week " + Logic.formatHours(week.laborTenths) + " hrs" }),
+      el("p", { class: "week-break", text: Logic.formatHours(week.checkedTenths) + " checked · " + week.tickets + (week.tickets === 1 ? " ticket" : " tickets") })
+    ]);
   }
 
   function goHome() {
@@ -4226,6 +4296,7 @@
     if (state.loading && state.tickets.length === 0 && route.name !== "new" && route.name !== "invites") return drawLoading();
     if (route.name === "new") return drawForm();
     if (route.name === "invites") return drawInvites();
+    if (route.name === "daily") return drawDaily(route);
     if (route.name === "ticket") return drawTicket(route.id);
     return drawHistory();
   }

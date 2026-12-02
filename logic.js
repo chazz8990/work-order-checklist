@@ -252,6 +252,44 @@
     return tenthsIn(tickets, "waiting");
   }
 
+  function dailyWeek(tickets, sundayIso) {
+    const sunday = payWeekSunday(sundayIso);
+    const days = [];
+    let laborTenths = 0;
+    let checkedTenths = 0;
+    let count = 0;
+    for (let offset = 0; offset < 7; offset += 1) {
+      const date = addDays(sunday, offset);
+      const civil = parseCivilDate(date);
+      const list = (tickets || []).filter((ticket) => ticket && ticket.date === date);
+      const labor = list.reduce((sum, ticket) => sum + ticketTenths(ticket), 0);
+      const checked = list.reduce((sum, ticket) => sum + doneTenths(ticket), 0);
+      laborTenths += labor;
+      checkedTenths += checked;
+      count += list.length;
+      const show = civil.weekday !== 0 || labor > 0 || list.length > 0;
+      if (!show) continue;
+      days.push({
+        date: date,
+        weekday: civil.weekday,
+        label: WEEKDAYS[civil.weekday],
+        heading: formatDayHeading(date),
+        tickets: list.length,
+        laborTenths: labor,
+        checkedTenths: checked,
+        list: list.slice().sort((a, b) => a.vehicle.localeCompare(b.vehicle))
+      });
+    }
+    return {
+      sunday: sunday,
+      label: formatPayWeekLabel(sunday),
+      days: days,
+      laborTenths: laborTenths,
+      checkedTenths: checkedTenths,
+      tickets: count
+    };
+  }
+
   function weekHours(tickets, now) {
     const week = payWeekForInstant(now || new Date());
     let paidTenths = 0;
@@ -2496,6 +2534,7 @@
     statusLabel,
     paidWeeks,
     weekHours,
+    dailyWeek,
     goalStatus,
     goalStreak,
     goalRecord,
