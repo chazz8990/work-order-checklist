@@ -14,6 +14,18 @@ html[data-theme="slate"] {
   --side-band: 0px;
 }
 
+html {
+  --status-min: 0px;
+  --topbar-row: 2.9rem;
+  --topbar-height: calc(var(--topbar-row) + max(env(safe-area-inset-top, 0px), var(--status-min)));
+}
+
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html { --status-min: 20px; }
+}
+
+html.is-standalone { --status-min: 20px; }
+
 html[data-theme="navy"] {
   --ink: #0E1C33;
   --muted: #1E3354;
@@ -104,7 +116,7 @@ button {
   align-items: center;
   justify-content: space-between;
   padding:
-    env(safe-area-inset-top, 0px)
+    max(env(safe-area-inset-top, 0px), var(--status-min, 0px))
     max(0.75rem, env(safe-area-inset-right, 0px))
     0.3rem
     max(0.75rem, env(safe-area-inset-left, 0px));

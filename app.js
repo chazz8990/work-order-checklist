@@ -3596,7 +3596,19 @@
   function syncTopbarHeight() {
     const bar = document.querySelector(".topbar");
     if (!bar) return;
-    document.documentElement.style.setProperty("--topbar-height", bar.offsetHeight + "px");
+    const pad = parseFloat(getComputedStyle(bar).paddingTop) || 0;
+    const row = Math.round(bar.offsetHeight - pad);
+    if (row < 1) return;
+    document.documentElement.style.setProperty("--topbar-row", row + "px");
+  }
+
+  function markStandalone() {
+    let standalone = window.navigator.standalone === true;
+    try {
+      if (window.matchMedia("(display-mode: standalone)").matches) standalone = true;
+      if (window.matchMedia("(display-mode: fullscreen)").matches) standalone = true;
+    } catch (error) { /* keep the navigator flag */ }
+    document.documentElement.classList.toggle("is-standalone", standalone);
   }
 
   async function refresh() {
@@ -3658,6 +3670,11 @@
     if (document.visibilityState === "hidden") {
       if (dragSession) dragSession.finish(dragSession.tracking);
       return;
+    }
+    if (document.visibilityState === "visible") {
+      markStandalone();
+      syncTopbarHeight();
+      requestAnimationFrame(syncTopbarHeight);
     }
     if (!state.session || state.editing || state.passwordSetup || reorderDepth > 0) return;
     refresh();
@@ -4039,14 +4056,22 @@
     if (Logic.needsPasswordSetup(authCallback, "")) state.passwordSetup = true;
     window.addEventListener("hashchange", onHashChange);
     document.addEventListener("visibilitychange", onVisible);
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener("resize", applySideBand);
-    }
-    let lastScreen = screenMode();
-    applySideBand();
-    window.addEventListener("resize", () => {
+    const remeasureTopbar = () => {
+      markStandalone();
       applySideBand();
       syncTopbarHeight();
+      requestAnimationFrame(syncTopbarHeight);
+    };
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", remeasureTopbar);
+    }
+    window.addEventListener("orientationchange", remeasureTopbar);
+    window.addEventListener("pageshow", remeasureTopbar);
+    let lastScreen = screenMode();
+    markStandalone();
+    applySideBand();
+    window.addEventListener("resize", () => {
+      remeasureTopbar();
       const next = screenMode();
       if (next === lastScreen) return;
       lastScreen = next;
