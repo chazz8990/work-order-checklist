@@ -902,6 +902,8 @@
     const alignTokens = foldOcr([header].concat(flushLines || [], laborLine || "").join(" ")).split(" ").filter(Boolean);
     const aligned = alignmentFromTokens(alignTokens);
     if (aligned) return { name: aligned, confident: true };
+    const known = knownShopName([header].concat(flushLines || [], laborLine || "").join(" "));
+    if (known) return { name: known, confident: true };
     const upper = String(header || "").toUpperCase();
     if (/ROTATION/.test(upper) || (/BALANCE/.test(upper) && !/MOUNT/.test(upper))) {
       const tire = tireServiceName(header, [header].concat(flushLines || []).join("\n"));
@@ -924,11 +926,24 @@
     return { name: titled, confident: false };
   }
 
+  function knownShopName(text) {
+    const upper = String(text || "").toUpperCase();
+    if (!upper) return "";
+    if (/COMPUTERIZED\s+ENGINE\s+ANALYSIS|\bENGINE\s+ANALYSIS\b|DIAGNOSTIC\s+SERVICE/.test(upper)) return "Diagnostic service (engine analysis)";
+    if (/OIL\s+PRESSURE|SENDER\s+OR\s+SWITCH|\bENGINE\s+SENSORS\b/.test(upper)) return "Engine sensors";
+    if (/\bDRIVE\s+BELT\b|\bBELTS\b/.test(upper)) return "Belts";
+    if (/BATTERY\s+REPLACEMENT|(?:\bREMOVE\b|\bREPLACE\b)[\s\S]{0,40}\bBATTERY\b/.test(upper)) return "Battery replacement";
+    if (!/NON[-\s]*DEXOS/.test(upper) && (/DEXOS/.test(upper) || /PREMIUM\s+OIL\s+CHANGE/.test(upper))) return "Dexos oil change";
+    return "";
+  }
+
   function friendlyJobName(heading, laborLine) {
     const fallback = String(laborLine || "").replace(/\d[\d\s-]{5,}\d/g, " ");
     const source = cleanText(heading) || cleanText(fallback);
     const upper = source.toUpperCase();
     if (!upper) return "";
+    const known = knownShopName(source);
+    if (known) return known;
     if (/OIL\s*CHANGE/.test(upper)) return "Oil change";
     if (/SPARK\s*PLUG/.test(upper)) return "Spark plugs";
     if (/COOLANT/.test(upper)) return "Coolant flush";
@@ -1053,6 +1068,15 @@
     return main ? main + " " + match[2] : "";
   }
 
+  function frhRotationName(named, lines) {
+    if (!named || named.name !== "Tire rotation w/ balance") return named;
+    const blob = [named.sourceHeader || ""].concat(lines || []).join(" ");
+    if (/\d{2}\s*TS\b/i.test(blob) && /LIFETIME/i.test(blob)) {
+      return { name: "Tire rotation w/ lifetime balance recheck", confident: true };
+    }
+    return named;
+  }
+
   function hoursLookWrong(jobs) {
     const list = jobs || [];
     const total = list.reduce(function (sum, job) { return sum + (Number(job && job.tenths) || 0); }, 0);
@@ -1156,7 +1180,7 @@
   const MODEL_UPPER = {
     gt: "GT", gti: "GTI", gts: "GTS", awd: "AWD", fwd: "FWD", rwd: "RWD",
     "4wd": "4WD", se: "SE", le: "LE", lx: "LX", ex: "EX", si: "SI", st: "ST",
-    rs: "RS", srt: "SRT", rt: "RT", xle: "XLE", ltz: "LTZ"
+    rs: "RS", srt: "SRT", rt: "RT", xle: "XLE", lt: "LT", ls: "LS", ltz: "LTZ", z71: "Z71"
   };
 
   function repairYearToken(token) {
@@ -1217,6 +1241,7 @@
     word = repaired;
     if (/[a-z]/i.test(word) && /\d/.test(word)) return String(word).toUpperCase();
     const key = String(word || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (/^\d{2,4}$/.test(key)) return key;
     if (!key || !/[a-z]/.test(key)) return "";
     if (MODEL_UPPER[key]) return MODEL_UPPER[key];
     return key.charAt(0).toUpperCase() + key.slice(1);
@@ -1658,6 +1683,7 @@
   function isFrhLayout(text) {
     const source = String(text || "");
     if (/FRH[\s\S]{0,80}Hours/i.test(source)) return true;
+    if (/\d{7}\s+\d{2}\s*TS\b/i.test(source)) return true;
     const lines = source.split(/\n/).map((line) => line.trim()).filter(Boolean);
     if (lines.some((line) => frhFromLine(line))) return true;
     for (let i = 0; i < lines.length; i += 1) {
@@ -1728,15 +1754,15 @@
     if (!article) return null;
     const at = normalized.match(/(?:^|\D)\d{7}(?!\d)/);
     let after = normalized.slice(at.index + at[0].length);
-    const hadTech = /^\s*\d{2}\s*TN\b/i.test(after);
-    after = after.replace(/^\s*\d{2}\s*TN\b/i, " ");
+    const hadTech = /^\s*\d{2}\s*T[SN]\b/i.test(after);
+    after = after.replace(/^\s*\d{2}\s*T[SN]\b/i, " ");
     const techThenMore = after.match(/^\s*75\b(\s+\S[\s\S]*)$/);
     if (techThenMore) after = techThenMore[1];
     const token = hoursTokenFromTail(after);
     if (!token) return null;
     if (/^[01]/.test(article) && !hadTech && !techThenMore && /^\d{2}$/.test(token) && !/\d+\.\d/.test(after)) return null;
     const tenths = tenthsFromHoursToken(token);
-    if (tenths == null || tenths >= 100) return null;
+    if (tenths == null || tenths <= 0 || tenths > 60) return null;
     return { article: article, tenths: tenths };
   }
 
@@ -1873,6 +1899,7 @@
     let sectionConfidence = null;
     let pastFooter = false;
     let inCustomer = false;
+    let inOrderNotes = false;
     function uncertain(named, tenths, digitsConfidence, lineScore) {
       const courtesy = named.name === "Courtesy check";
       const readScore = lowerScore(sectionConfidence, lineScore);
@@ -1913,6 +1940,28 @@
       const inlineVehicle = inCustomer ? "" : vehicleFromLine(line);
       if (inlineVehicle && !vehicle) vehicle = inlineVehicle;
       if (frhMode) {
+        if (/^ORDER\s+NOTES\b/i.test(line)) {
+          if (heading && sectionTenths > 0) {
+            const named = frhRotationName(nameFromHeader(heading, [], heading, sectionArticle, nameRules), partLines.concat(heading));
+            if (named.name) {
+              jobs.push({
+                name: named.name,
+                tenths: sectionTenths,
+                fluids: [],
+                lowConfidence: uncertain(named, sectionTenths, null, lineScore),
+                sourceHeader: heading,
+                sourceArticle: sectionArticle,
+                sourceTenths: sectionTenths
+              });
+            }
+          }
+          heading = "";
+          headerLocked = false;
+          sectionTenths = 0;
+          inOrderNotes = true;
+          return;
+        }
+        if (inOrderNotes) return;
         if (isSymptomSheet(line)) {
           partLines.push(line);
           return;
@@ -1921,13 +1970,13 @@
         const lead = frh ? textBeforeArticle(line) : "";
         if (frh && lead && isFlushJobHeader(lead) && (!headerLocked || !sameFrhSection(heading, lead)) && !(headerLocked && isCarCareHeader(heading) && isRotationNote(lead))) {
           if (heading && sectionTenths > 0) {
-            const named = nameFromHeader(heading, [], heading, sectionArticle, nameRules);
+            const named = frhRotationName(nameFromHeader(heading, [], heading, sectionArticle, nameRules), partLines.concat(heading));
             if (named.name) {
               const courtesy = named.name === "Courtesy check";
               jobs.push({
                 name: named.name,
                 tenths: sectionTenths,
-                fluids: fluidsFromLines(partLines),
+                fluids: [],
                 lowConfidence: uncertain(named, sectionTenths, null, lineScore),
                 sourceHeader: heading,
                 sourceArticle: sectionArticle,
@@ -1961,13 +2010,13 @@
         }
         if (!note && isFlushJobHeader(line) && !/FRH[\s\S]{0,12}HOURS/i.test(line) && !(headerLocked && isCarCareHeader(heading) && isRotationNote(line))) {
           if (heading && sectionTenths > 0) {
-            const named = nameFromHeader(heading, [], heading, sectionArticle, nameRules);
+            const named = frhRotationName(nameFromHeader(heading, [], heading, sectionArticle, nameRules), partLines.concat(heading));
             if (named.name) {
               const courtesy = named.name === "Courtesy check";
               jobs.push({
                 name: named.name,
                 tenths: sectionTenths,
-                fluids: fluidsFromLines(partLines),
+                fluids: [],
                 lowConfidence: uncertain(named, sectionTenths, null, lineScore),
                 sourceHeader: heading,
                 sourceArticle: sectionArticle,
@@ -2088,13 +2137,13 @@
     });
     if (frhMode) {
       if (heading && sectionTenths > 0) {
-        const named = nameFromHeader(heading, [], heading, sectionArticle, nameRules);
+        const named = frhRotationName(nameFromHeader(heading, [], heading, sectionArticle, nameRules), partLines.concat(heading));
         if (named.name) {
           const courtesy = named.name === "Courtesy check";
           jobs.push({
             name: named.name,
             tenths: sectionTenths,
-            fluids: fluidsFromLines(partLines),
+            fluids: [],
             lowConfidence: uncertain(named, sectionTenths, null, null),
             sourceHeader: heading,
             sourceArticle: sectionArticle,
@@ -2208,35 +2257,54 @@
     return boxes;
   }
 
+  function visionHours(job, article) {
+    const rawHours = job && job.hours;
+    const numeric = typeof rawHours === "number" ? rawHours : Number(String(rawHours == null ? "" : rawHours).replace(/[^0-9.]/g, ""));
+    const rawFrh = job && job.frh;
+    const frh = typeof rawFrh === "number" ? rawFrh : Number(String(rawFrh == null ? "" : rawFrh).replace(/[^0-9.]/g, ""));
+    if (/^0\d{8}$/.test(article) && !article.startsWith("00")) {
+      const expected = Number(article.slice(0, 2)) / 10;
+      if (Number.isFinite(numeric) && numeric > 0 && Math.abs(numeric - expected) > 0.05) return null;
+      return expected;
+    }
+    if (/^\d{7}$/.test(article)) {
+      if (!Number.isFinite(frh) || frh <= 0 || frh > 6) return null;
+      if (Number.isFinite(numeric) && numeric > 0 && Math.abs(numeric - frh) > 0.05) return null;
+      return frh;
+    }
+    return null;
+  }
+
   function visionToParsed(payload) {
     const jobs = [];
     const list = payload && payload.jobs ? payload.jobs : [];
     list.forEach((job) => {
       const article = String(job && job.article || "").replace(/\D/g, "");
-      if (!/^0\d{8}$/.test(article) || article.startsWith("00")) return;
-      const expected = Number(article.slice(0, 2)) / 10;
-      const rawHours = job && job.hours;
-      const numeric = typeof rawHours === "number" ? rawHours : Number(String(rawHours == null ? "" : rawHours).replace(/[^0-9.]/g, ""));
-      if (Number.isFinite(numeric) && numeric > 0 && Math.abs(numeric - expected) > 0.05) return;
+      const hours = visionHours(job, article);
+      if (hours == null) return;
       const name = cleanText(job && job.name);
       if (!name) return;
+      const known = knownShopName(name);
       const upper = name.toUpperCase();
-      let mapped = name;
-      if (/ALIGN/.test(upper) && /RECHECK/.test(upper)) mapped = "Alignment recheck";
-      else if (/ALIGN/.test(upper) && /\b(?:CHECK|CHK)\b/.test(upper)) mapped = "Alignment check";
-      else if (/ALIGN/.test(upper)) mapped = "Alignment";
-      else if (/ROTAT/.test(upper)) mapped = "Tire rotation";
-      else if (/\bCVI\b/.test(upper) || /COMPLETE\s+VEHICLE\s+INSPECTION/.test(upper)) mapped = "CVI";
-      else if (/CAR\s+CARE/.test(upper)) mapped = "Car care package w/ rotate";
-      else if (/COURTESY/.test(upper)) mapped = "Courtesy check";
+      let mapped = known || name;
+      if (!known && /ALIGN/.test(upper) && /RECHECK/.test(upper)) mapped = "Alignment recheck";
+      else if (!known && /ALIGN/.test(upper) && /\b(?:CHECK|CHK)\b/.test(upper)) mapped = "Alignment check";
+      else if (!known && /ALIGN/.test(upper)) mapped = "Alignment";
+      else if (!known && /LIFETIME/.test(upper) && /ROTAT/.test(upper) && /BALANCE/.test(upper)) mapped = "Tire rotation w/ lifetime balance recheck";
+      else if (!known && /ROTAT/.test(upper) && /BALANCE/.test(upper)) mapped = "Tire rotation w/ balance";
+      else if (!known && /ROTAT/.test(upper)) mapped = "Tire rotation";
+      else if (!known && (/\bCVI\b/.test(upper) || /COMPLETE\s+VEHICLE\s+INSPECTION/.test(upper))) mapped = "CVI";
+      else if (!known && /CAR\s+CARE/.test(upper)) mapped = "Car care package w/ rotate";
+      else if (!known && /COURTESY/.test(upper)) mapped = "Courtesy check";
+      const tenths = Math.round(hours * 10);
       jobs.push({
         name: mapped,
-        tenths: Number(article.slice(0, 2)),
+        tenths: tenths,
         fluids: [],
         lowConfidence: false,
         sourceHeader: name,
         sourceArticle: article,
-        sourceTenths: Number(article.slice(0, 2))
+        sourceTenths: tenths
       });
     });
     const vehicle = cleanText(payload && payload.vehicle);

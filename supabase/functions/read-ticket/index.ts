@@ -15,19 +15,17 @@ const cors = {
 const PROMPT = [
   "You read one page of a Firestone retail work order.",
   "The customer name, address, phone, email, shop address, VIN, license plate, and mileage are blacked out.",
-  "Never invent or return any of those. vehicle is only the year, make, model, and trim.",
-  "Labor rules:",
-  "A labor article is 9 digits, starts with 0, and does not start with 00. Hours are the first two digits divided by 10. 087022837 is 0.8. 057028789 is 0.5.",
-  "An article starting with 00 is not labor. Omit it.",
-  "A 7-digit number is a part. Omit it.",
-  "Ignore the Qty column and every dollar column. Never use a price or a quantity as hours.",
-  "N/C still counts when the article is a labor article. Set hours from the article digits.",
-  "The job name comes from the bold ALL-CAPS header plus the description under it.",
-  "Use these names when the header and description match: Alignment recheck (0.8), Alignment check (0.6, or Alignment at 1.2 when it was sold), Alignment (1.2), Tire rotation (0.4), CVI (0.5), Car care package w/ rotate (0.5), Courtesy check (0.1).",
-  "On a WO Revision page, add the FRH hours for each job. The article's first two digits must equal that sum in tenths.",
-  "Omit a line you cannot tie to a labor article.",
+  "Never invent or return any of those. vehicle is only the year, make, model, and trim, such as 2009 Chevrolet Silverado 1500 LT.",
+  "There are two labor formats. Use the one printed on the page.",
+  "Format A: a labor article is 9 digits and starts with 0, but not 00. Hours are the first two digits divided by 10. 087022837 is 0.8. Set frh to that same number. An article starting with 00 is not labor.",
+  "Format B, WO REVISION: article numbers are 7 digits. Hours are printed in the FRH Hours column, after the ID such as 35TS and before Qty. Sum the FRH Hours on the labor lines under one bold section header. Example: 7024546 35TS 1.5 means article 7024546 and frh 1.5.",
+  "35TS is a labor line. 35TN is a part and has no hours. A line with no FRH Hours, including N/C, a discount, or a part, is not labor.",
+  "Never use the Qty column, the Part dollar column, or the Labor dollar column as hours. Never invent a fluid quantity.",
+  "ORDER NOTES, suggested services, and codes are not jobs.",
+  "The job name comes from the bold section header. Use these names when they match: Diagnostic service (engine analysis) for computerized engine analysis, Courtesy check, Engine sensors for an oil-pressure sender or switch, Belts for a drive belt, Battery replacement, Dexos oil change for a premium or dexos oil change, Tire rotation w/ lifetime balance recheck, Alignment recheck, Alignment check, Alignment, Tire rotation, CVI, Car care package w/ rotate.",
+  "hours and frh must be the same number, taken only from the FRH Hours column or from the 9-digit article. If you cannot see that number, omit the job.",
   "pageInfo is the printed page number and page count. Use null when they are not visible.",
-  'Return JSON only: {"vehicle":"","jobs":[{"name":"","hours":0,"article":""}],"pageInfo":{"page":null,"pages":null}}'
+  'Return JSON only: {"vehicle":"","jobs":[{"name":"","hours":0,"frh":0,"article":""}],"pageInfo":{"page":null,"pages":null}}'
 ].join(" ");
 
 function json(status: number, body: unknown): Response {
@@ -71,9 +69,16 @@ function cleanVehicle(value: string): string {
 
 function mapName(name: string): string {
   const upper = name.toUpperCase();
+  if (/COMPUTERIZED\s+ENGINE\s+ANALYSIS|\bENGINE\s+ANALYSIS\b|DIAGNOSTIC\s+SERVICE/.test(upper)) return "Diagnostic service (engine analysis)";
+  if (/OIL\s+PRESSURE|SENDER\s+OR\s+SWITCH|\bENGINE\s+SENSORS\b/.test(upper)) return "Engine sensors";
+  if (/\bDRIVE\s+BELT\b|\bBELTS\b/.test(upper)) return "Belts";
+  if (/BATTERY\s+REPLACEMENT|(?:\bREMOVE\b|\bREPLACE\b)[\s\S]{0,40}\bBATTERY\b/.test(upper)) return "Battery replacement";
+  if (!/NON[-\s]*DEXOS/.test(upper) && (/DEXOS/.test(upper) || /PREMIUM\s+OIL\s+CHANGE/.test(upper))) return "Dexos oil change";
   if (/ALIGN/.test(upper) && /RECHECK/.test(upper)) return "Alignment recheck";
   if (/ALIGN/.test(upper) && /\b(?:CHECK|CHK)\b/.test(upper)) return "Alignment check";
   if (/ALIGN/.test(upper)) return "Alignment";
+  if (/LIFETIME/.test(upper) && /ROTAT/.test(upper) && /BALANCE/.test(upper)) return "Tire rotation w/ lifetime balance recheck";
+  if (/ROTAT/.test(upper) && /BALANCE/.test(upper)) return "Tire rotation w/ balance";
   if (/ROTAT/.test(upper)) return "Tire rotation";
   if (/\bCVI\b/.test(upper) || /COMPLETE\s+VEHICLE\s+INSPECTION/.test(upper)) return "CVI";
   if (/CAR\s+CARE/.test(upper)) return "Car care package w/ rotate";
@@ -81,21 +86,36 @@ function mapName(name: string): string {
   return name;
 }
 
-function validateJobs(list: unknown): Array<{ name: string; hours: number; article: string }> {
-  const jobs: Array<{ name: string; hours: number; article: string }> = [];
+function jobHours(job: { hours?: unknown; frh?: unknown }, article: string): number | null {
+  const rawHours = job.hours;
+  const numeric = typeof rawHours === "number" ? rawHours : Number(String(rawHours == null ? "" : rawHours).replace(/[^0-9.]/g, ""));
+  const rawFrh = job.frh;
+  const frh = typeof rawFrh === "number" ? rawFrh : Number(String(rawFrh == null ? "" : rawFrh).replace(/[^0-9.]/g, ""));
+  if (/^0\d{8}$/.test(article) && !article.startsWith("00")) {
+    const expected = Number(article.slice(0, 2)) / 10;
+    if (Number.isFinite(numeric) && numeric > 0 && Math.abs(numeric - expected) > 0.05) return null;
+    return expected;
+  }
+  if (/^\d{7}$/.test(article)) {
+    if (!Number.isFinite(frh) || frh <= 0 || frh > 6) return null;
+    if (Number.isFinite(numeric) && numeric > 0 && Math.abs(numeric - frh) > 0.05) return null;
+    return frh;
+  }
+  return null;
+}
+
+function validateJobs(list: unknown): Array<{ name: string; hours: number; frh: number; article: string }> {
+  const jobs: Array<{ name: string; hours: number; frh: number; article: string }> = [];
   const rows = Array.isArray(list) ? list : [];
   rows.forEach((row) => {
-    const job = row && typeof row === "object" ? row as { name?: unknown; hours?: unknown; article?: unknown } : {};
+    const job = row && typeof row === "object" ? row as { name?: unknown; hours?: unknown; frh?: unknown; article?: unknown } : {};
     const article = String(job.article || "").replace(/\D/g, "");
-    if (!/^0\d{8}$/.test(article) || article.startsWith("00")) return;
-    const hours = Number(article.slice(0, 2)) / 10;
-    const raw = job.hours;
-    const numeric = typeof raw === "number" ? raw : Number(String(raw == null ? "" : raw).replace(/[^0-9.]/g, ""));
-    if (Number.isFinite(numeric) && numeric > 0 && Math.abs(numeric - hours) > 0.05) return;
+    const hours = jobHours(job, article);
+    if (hours == null) return;
     const name = mapName(String(job.name || "").trim().replace(/\s+/g, " "));
     if (!name) return;
     if (jobs.some((item) => item.article === article && item.name === name)) return;
-    jobs.push({ name, hours, article });
+    jobs.push({ name, hours, frh: hours, article });
   });
   return jobs;
 }

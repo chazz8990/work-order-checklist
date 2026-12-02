@@ -1376,9 +1376,43 @@ assert.equal(visionRead.jobs[0].sourceArticle, "087022837");
 const readerSource = fs.readFileSync(path.join(root, "supabase/functions/read-ticket/index.ts"), "utf8");
 assert.match(readerSource, /VISION_API_KEY/);
 assert.match(readerSource, /gemini-3\.5-flash-lite/);
+assert.match(readerSource, /FRH Hours/);
+assert.match(readerSource, /35TS/);
 assert.doesNotMatch(readerSource, /temperature/);
 assert.doesNotMatch(readerSource, /console\.log\([^)]*image/);
 assert.match(readerSource, /vision_unconfigured/);
+
+const silverado = fs.readFileSync(path.join(root, "fixtures/silverado-revision.txt"), "utf8");
+const silveradoRead = logic.parseWorkOrderText(silverado);
+assert.strictEqual(silveradoRead.vehicle, "2009 Chevrolet Silverado 1500 LT");
+assert.deepStrictEqual(silveradoRead.jobs.map((job) => [job.name, logic.formatHours(job.tenths), job.lowConfidence, job.fluids.length]), [
+  ["Diagnostic service (engine analysis)", "1.5", false, 0],
+  ["Courtesy check", "0.1", false, 0],
+  ["Engine sensors", "2.1", false, 0],
+  ["Belts", "0.7", false, 0],
+  ["Battery replacement", "0.7", false, 0],
+  ["Dexos oil change", "0.3", false, 0],
+  ["Tire rotation w/ lifetime balance recheck", "0.5", false, 0],
+  ["Alignment recheck", "0.8", false, 0]
+]);
+assert.strictEqual(silveradoRead.jobs.reduce((sum, job) => sum + job.tenths, 0), 67);
+const silveradoVision = logic.visionToParsed({
+  vehicle: "2009 Chevrolet Silverado 1500 LT",
+  jobs: [
+    { name: "COMPUTERIZED ENGINE ANALYSIS", hours: 1.5, frh: 1.5, article: "7024546" },
+    { name: "Courtesy check", hours: 0.1, frh: 0.1, article: "7046930" },
+    { name: "Switch", hours: 7.0, frh: 7.0, article: "7024449" },
+    { name: "Oil change", hours: 7.3, article: "7003355" },
+    { name: "Dexos oil change", hours: 0.3, frh: 0.3, article: "7003355" },
+    { name: "Alignment recheck", hours: 0.8, frh: 0.8, article: "7022837" }
+  ]
+});
+assert.deepStrictEqual(silveradoVision.jobs.map((job) => [job.name, job.tenths]), [
+  ["Diagnostic service (engine analysis)", 15],
+  ["Courtesy check", 1],
+  ["Dexos oil change", 3],
+  ["Alignment recheck", 8]
+]);
 
 const highlander = fs.readFileSync(path.join(root, "fixtures/highlander-vehicle.txt"), "utf8");
 const highlanderRead = logic.parseWorkOrderText(highlander);
