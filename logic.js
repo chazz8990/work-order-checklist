@@ -1115,7 +1115,9 @@
   function vehicleFromLine(line) {
     const match = line.match(/\b((?:19|20)\d{2})\s+([A-Za-z][A-Za-z.+-]*(?:\s+[A-Za-z][A-Za-z.+-]*){1,6})\b/);
     if (!match || /\d/.test(match[2])) return "";
-    return match[1] + " " + titleCaseWords(match[2]);
+    const named = match[1] + " " + titleCaseWords(match[2]);
+    if (!matchMake(named.split(/\s+/).slice(1))) return "";
+    return named;
   }
 
   const VEHICLE_MAKES = [
@@ -1205,6 +1207,8 @@
 
   function titleModel(word) {
     const repaired = String(word || "")
+      .replace(/([A-Za-z])0(?=[A-Za-z])/g, function (match, letter) { return letter + "O"; })
+      .replace(/([A-Za-z])1(?=[A-Za-z])/g, function (match, letter) { return letter + "I"; })
       .replace(/^1(?=[A-Za-z])/, "I")
       .replace(/[Oo]/g, function (ch, index, source) {
         if (/\d/.test(source.charAt(index - 1)) || /\d/.test(source.charAt(index + 1))) return "0";
@@ -1227,14 +1231,37 @@
     return editDistance(compact, target) <= 2;
   }
 
+  function isEngineLine(line) {
+    const upper = String(line || "").toUpperCase();
+    if (/\b\d(?:[.,]\d+)?\s*L\b/.test(upper)) return true;
+    if (/\b(?:V|I|L)\d\b/.test(upper) && /\b(?:FI|GAS|DIESEL|HYBRID|FHEV|ENGINE|EV)\b/.test(upper)) return true;
+    if (/\b(?:FHEV|EV-GAS|FULL HYBRID)\b/.test(upper) && /\d/.test(upper)) return true;
+    return false;
+  }
+
   function isVehicleStop(line) {
     const upper = String(line || "").toUpperCase();
     if (/\bVIN\b/.test(upper)) return true;
     if (/\bLIC\b|\bLICENSE\b|\bPLATE\b/.test(upper)) return true;
     if (/\bMILEAGE\b|\bODOMETER\b|\bMILES\b/.test(upper)) return true;
-    if (/\b\d(?:\.\d+)?\s*L\b/.test(upper)) return true;
-    if (/\b(?:GAS|DIESEL|HYBRID)\b/.test(upper) && /\b(?:ENGINE|FI|V\d|I\d)\b/.test(upper)) return true;
+    if (isEngineLine(upper)) return true;
     return false;
+  }
+
+  function isCustomerDetailsLabel(line) {
+    const compact = foldOcr(line).replace(/[^a-z]/g, "");
+    return compact.includes("customerdetails") || compact.includes("customerinformation");
+  }
+
+  function isDetailsWord(line) {
+    const compact = foldOcr(line).replace(/[^a-z]/g, "");
+    return compact === "details" || compact.startsWith("details");
+  }
+
+  function isVehicleWord(line) {
+    const compact = foldOcr(line).replace(/[^a-z]/g, "");
+    if (!compact || compact.length > 10) return false;
+    return compact === "vehicle" || editDistance(compact, "vehicle") <= 1;
   }
 
   function isJobHeaderLine(line) {
@@ -1291,20 +1318,29 @@
     const lines = String(text || "").replace(/\r/g, "").split("\n").map((line) => line.trim()).filter(Boolean);
     let start = -1;
     for (let i = 0; i < lines.length; i += 1) {
+      if (isCustomerDetailsLabel(lines[i])) continue;
       if (isVehicleDetailsLabel(lines[i])) {
         start = i;
+        break;
+      }
+      if (isVehicleWord(lines[i]) && lines[i + 1] && isDetailsWord(lines[i + 1])) {
+        start = i + 1;
         break;
       }
     }
     if (start < 0) return { vehicle: "", confident: false };
     const collected = [];
     const inline = vehicleRemainder(lines[start]);
-    if (inline && !isVehicleStop(inline) && !isJobHeaderLine(inline)) collected.push(inline);
-    for (let i = start + 1; i < lines.length && collected.length < 3; i += 1) {
-      if (isVehicleStop(lines[i]) || isJobHeaderLine(lines[i]) || /\b(?:DESCRIPTION|ARTICLE|FRH)\b/i.test(lines[i])) break;
+    if (inline && !isVehicleStop(inline) && !isEngineLine(inline) && !isJobHeaderLine(inline)) collected.push(inline);
+    for (let i = start + 1; i < lines.length && collected.length < 4; i += 1) {
+      if (isVehicleStop(lines[i]) || isEngineLine(lines[i]) || isJobHeaderLine(lines[i]) || /\b(?:DESCRIPTION|ARTICLE|FRH)\b/i.test(lines[i])) break;
       collected.push(lines[i]);
     }
-    return vehicleFromDetailText(collected.join(" "));
+    const parsed = vehicleFromDetailText(collected.join(" "));
+    if (/\b(?:vin|lic|license|plate|mileage|odometer)\b/i.test(parsed.vehicle)) {
+      return { vehicle: "", confident: false };
+    }
+    return parsed;
   }
 
   function articleColumnCrop(width, height) {
@@ -1836,6 +1872,7 @@
     let standaloneHeader = false;
     let sectionConfidence = null;
     let pastFooter = false;
+    let inCustomer = false;
     function uncertain(named, tenths, digitsConfidence, lineScore) {
       const courtesy = named.name === "Courtesy check";
       const readScore = lowerScore(sectionConfidence, lineScore);
@@ -1871,7 +1908,9 @@
       if (makeMatch) make = cleanText(makeMatch[1]);
       const modelMatch = line.match(/^model\b[:\s]*(.+)$/i);
       if (modelMatch) model = cleanText(modelMatch[1]);
-      const inlineVehicle = vehicleFromLine(line);
+      if (isCustomerDetailsLabel(line)) inCustomer = true;
+      if (isVehicleDetailsLabel(line) || isVehicleWord(line)) inCustomer = false;
+      const inlineVehicle = inCustomer ? "" : vehicleFromLine(line);
       if (inlineVehicle && !vehicle) vehicle = inlineVehicle;
       if (frhMode) {
         if (isSymptomSheet(line)) {

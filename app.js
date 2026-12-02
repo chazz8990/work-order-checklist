@@ -4100,6 +4100,10 @@
           class: "button-small",
           text: "Done",
           onclick: () => {
+            if (pageShots.length) {
+              finishPages();
+              return;
+            }
             state.addAnother = false;
             pageBatch = false;
             pageTicket = null;
@@ -4192,6 +4196,11 @@
     if (!files.length || state.saving) return;
     pageShots.push(files[0]);
     state.addChoice = false;
+    if (pageShots.length >= 2) {
+      finishPages();
+      return;
+    }
+    state.addAnother = true;
     render();
   }
 
@@ -4199,11 +4208,21 @@
     const files = Array.from(photoInput.files || []);
     photoInput.value = "";
     if (!files.length || state.saving) return;
-    if (pageBatch) {
+    if (pageBatch || pageShots.length) {
       const ticket = pageTicket;
+      const prior = pageShots.slice();
+      pageShots = [];
       state.addChoice = false;
       state.addAnother = false;
-      readChosenPhotos(files, ticket);
+      pageBatch = false;
+      readChosenPhotos(prior.concat(files), ticket);
+      return;
+    }
+    if (files.length === 1) {
+      pageShots = [files[0]];
+      state.addChoice = false;
+      state.addAnother = true;
+      render();
       return;
     }
     const ticket = pageTicket;
