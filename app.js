@@ -3417,6 +3417,7 @@
           handle.removeEventListener("pointermove", move);
           handle.removeEventListener("pointerup", up);
           handle.removeEventListener("pointercancel", up);
+          try { handle.releasePointerCapture(ev.pointerId); } catch (error) { /* already released */ }
           applyPrivacySize(nextFrom(ev));
         }
         handle.addEventListener("pointermove", move);
@@ -4392,6 +4393,39 @@
   }
 
   let privacyQueue = [];
+  let privacyBusy = false;
+  let ignoreClickUntil = 0;
+  let pickerSerial = 0;
+
+  document.addEventListener("click", (event) => {
+    if (Date.now() < ignoreClickUntil) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+
+  function swallowNextClick() {
+    ignoreClickUntil = Date.now() + 700;
+  }
+
+  function armPicker(input) {
+    if (!input) return;
+    pickerSerial += 1;
+    input.dataset.picker = String(pickerSerial);
+    input.value = "";
+    input.click();
+  }
+
+  function takePickerFiles(input) {
+    const stamp = input && input.dataset ? input.dataset.picker : "";
+    const files = Array.from(input && input.files || []);
+    if (input) {
+      input.value = "";
+      input.dataset.picker = "";
+    }
+    if (!stamp || !files.length || privacyBusy || state.saving) return [];
+    return files;
+  }
 
   function beginPrivacy(files) {
     privacyQueue = privacyQueue.concat(Array.from(files || []));
@@ -4442,28 +4476,39 @@
   }
 
   async function acceptPrivacy() {
+    if (privacyBusy || state.saving) return;
     const source = privacySources[0];
     if (!source || !source.width) return;
-    const blob = await blockedBlob(source);
-    releasePrivacySources();
+    privacyBusy = true;
     state.privacyGate = null;
-    if (!blob || blob.privacyBlocked !== true) {
-      setError("Couldn't cover that photo.");
-      render();
-      return;
-    }
-    pageShots.push(blob);
-    if (privacyQueue.length) {
-      showNextPrivacy();
-      return;
-    }
-    state.addChoice = false;
-    if (pageShots.length >= 2 || pageBatch) {
-      finishPages();
-      return;
-    }
-    state.addAnother = true;
+    setStatus("Covering the customer area…");
+    swallowNextClick();
     render();
+    try {
+      const blob = await blockedBlob(source);
+      releasePrivacySources();
+      if (!blob || blob.privacyBlocked !== true) {
+        setStatus("");
+        setError("Couldn't cover that photo.");
+        render();
+        return;
+      }
+      pageShots.push(blob);
+      if (privacyQueue.length) {
+        showNextPrivacy();
+        return;
+      }
+      state.addChoice = false;
+      if (pageShots.length >= 2 || pageBatch) {
+        finishPages();
+        return;
+      }
+      state.addAnother = true;
+      setStatus("");
+      render();
+    } finally {
+      privacyBusy = false;
+    }
   }
 
   function cancelPrivacy() {
@@ -4563,9 +4608,7 @@
     if (!state.session || state.saving || state.passwordSetup) return;
     pageTicket = ticket || null;
     pageShots = [];
-    if (!cameraInput) return;
-    cameraInput.value = "";
-    cameraInput.click();
+    armPicker(cameraInput);
   }
 
   function startPagePicker(ticket) {
@@ -4576,27 +4619,22 @@
     state.addChoice = false;
     state.photoChoice = false;
     state.addAnother = false;
-    if (!photoInput) return;
-    photoInput.value = "";
-    photoInput.click();
+    armPicker(photoInput);
   }
 
   function addAnotherPage() {
+    if (privacyBusy || state.saving) return;
     pageBatch = true;
     state.addAnother = false;
-    if (!photoInput) return;
-    photoInput.value = "";
-    photoInput.click();
+    armPicker(photoInput);
   }
 
   function startLibrary(ticket) {
-    if (!state.session || state.saving || state.passwordSetup) return;
+    if (!state.session || state.saving || state.passwordSetup || privacyBusy) return;
     pageBatch = false;
     pageTicket = ticket || null;
     pageShots = [];
-    if (!photoInput) return;
-    photoInput.value = "";
-    photoInput.click();
+    armPicker(photoInput);
   }
 
   function photoReadFailed(ticket) {
@@ -4611,25 +4649,28 @@
   }
 
   function onCameraPhoto() {
-    const files = Array.from(cameraInput.files || []);
-    cameraInput.value = "";
-    if (!files.length || state.saving) return;
+    const files = takePickerFiles(cameraInput);
+    if (!files.length) return;
     beginPrivacy([files[0]]);
   }
 
   function onLibraryPhotos() {
-    const files = Array.from(photoInput.files || []);
-    photoInput.value = "";
-    if (!files.length || state.saving) return;
+    const files = takePickerFiles(photoInput);
+    if (!files.length) return;
     beginPrivacy(files);
   }
 
   function finishPages() {
+    if (state.saving) return;
     const files = pageShots.slice();
     const ticket = pageTicket;
     pageShots = [];
     pageTicket = null;
+    pageBatch = false;
     state.addChoice = false;
+    state.addAnother = false;
+    state.privacyGate = null;
+    swallowNextClick();
     if (!files.length) {
       render();
       return;
