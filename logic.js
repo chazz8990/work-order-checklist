@@ -899,12 +899,10 @@
     if (ruled) return { name: ruled, confident: true };
     if (isCarCareHeader(header)) return { name: "Car care package w/ rotate", confident: true };
     if (isCompleteInspectionHeader(header)) return { name: "CVI", confident: true };
+    const alignTokens = foldOcr([header].concat(flushLines || [], laborLine || "").join(" ")).split(" ").filter(Boolean);
+    const aligned = alignmentFromTokens(alignTokens);
+    if (aligned) return { name: aligned, confident: true };
     const upper = String(header || "").toUpperCase();
-    if (/ALIGN/.test(upper)) {
-      if (/RECHECK/.test(upper)) return { name: "Alignment recheck", confident: true };
-      if (/\b(?:CHECK|CHK)\b/.test(upper)) return { name: "Alignment check", confident: true };
-      return { name: "Alignment", confident: true };
-    }
     if (/ROTATION/.test(upper) || (/BALANCE/.test(upper) && !/MOUNT/.test(upper))) {
       const tire = tireServiceName(header, [header].concat(flushLines || []).join("\n"));
       if (tire) return { name: tire, confident: true };
@@ -963,6 +961,7 @@
       .replace(/[Oo]/g, "0")
       .replace(/[Il|]/g, "1")
       .replace(/[Ss]/g, "5")
+      .replace(/[Bb]/g, "8")
       .replace(/\D/g, "");
     if (!/^\d{9}$/.test(digits) || digits.startsWith("00")) return "";
     return digits;
@@ -972,7 +971,8 @@
     const cleaned = String(digitText || "")
       .replace(/[Oo]/g, "0")
       .replace(/[Il|]/g, "1")
-      .replace(/[Ss]/g, "5");
+      .replace(/[Ss]/g, "5")
+      .replace(/[Bb]/g, "8");
     const found = [];
     const matches = cleaned.match(/(?:^|\D)(\d{9})(?!\d)/g) || [];
     matches.forEach((token) => {
@@ -1082,8 +1082,11 @@
       found.push({ digits, tenths: Number(digits.slice(0, 2)) });
     }
     const source = glueSplitArticle(normalizeOcrDigits(line));
-    const compact = source.match(/\d{9}/g) || [];
-    compact.forEach(add);
+    const bounded = [];
+    const boundedRe = /(?:^|\D)(\d{9})(?!\d)/g;
+    let boundedMatch;
+    while ((boundedMatch = boundedRe.exec(source))) bounded.push(boundedMatch[1]);
+    bounded.forEach(add);
     String(source).split(/\s+/).forEach((token) => {
       const repaired = repairArticleToken(token);
       if (repaired) add(repaired);
@@ -1302,6 +1305,19 @@
       collected.push(lines[i]);
     }
     return vehicleFromDetailText(collected.join(" "));
+  }
+
+  function articleColumnCrop(width, height) {
+    const w = Math.max(1, Math.round(Number(width) || 0));
+    const h = Math.max(1, Math.round(Number(height) || 0));
+    const x = Math.round(w * 0.28);
+    const y = Math.round(h * 0.18);
+    return {
+      x: x,
+      y: y,
+      width: Math.max(1, Math.min(w - x, Math.round(w * 0.42))),
+      height: Math.max(1, Math.min(h - y, Math.round(h * 0.62)))
+    };
   }
 
   function vehicleDetailCrop(width, height) {
@@ -1711,6 +1727,66 @@
     return tenthsFromHoursToken(normalized);
   }
 
+  function isTicketFooter(line) {
+    const text = String(line || "").trim();
+    if (!text) return false;
+    if (/^\[\d+\]\s*-/.test(text)) return true;
+    if (/this charge represents/i.test(text)) return true;
+    if (/flat rate charged/i.test(text)) return true;
+    if (/mitchell labor/i.test(text)) return true;
+    if (/^PSI\b/i.test(text)) return true;
+    if (/^Torque\b/i.test(text)) return true;
+    if (/^OE\s*:/i.test(text)) return true;
+    if (/parts\s+return/i.test(text)) return true;
+    if (/^page\s+\d+\s+of\s+\d+/i.test(text)) return true;
+    return false;
+  }
+
+  function isGibberishText(text) {
+    const words = String(text || "").toLowerCase().match(/[a-z]{2,}/g) || [];
+    if (words.length < 4) return false;
+    const solid = words.filter((word) => word.length >= 4 && /[aeiou]/.test(word));
+    return solid.length / words.length <= 0.34;
+  }
+
+  const UNREADABLE_JOB = "Unreadable job — check this line";
+
+  function settleJobName(named) {
+    if (!named || !named.name) return named;
+    if (named.confident) return named;
+    if (!isGibberishText(named.name)) return named;
+    return { name: UNREADABLE_JOB, confident: false };
+  }
+
+  function alignmentRank(name) {
+    if (name === "Alignment recheck") return 3;
+    if (name === "Alignment check") return 2;
+    if (name === "Alignment") return 1;
+    return 0;
+  }
+
+  function dedupeJobs(list) {
+    const kept = [];
+    (list || []).forEach((job) => {
+      const article = job && job.sourceArticle ? String(job.sourceArticle) : "";
+      if (!article) {
+        kept.push(job);
+        return;
+      }
+      const sameName = kept.findIndex((item) => item.sourceArticle === article && item.name === job.name);
+      if (sameName >= 0) return;
+      const family = kept.findIndex((item) => {
+        return item.sourceArticle === article && alignmentRank(item.name) && alignmentRank(job.name);
+      });
+      if (family >= 0) {
+        if (alignmentRank(job.name) > alignmentRank(kept[family].name)) kept[family] = job;
+        return;
+      }
+      kept.push(job);
+    });
+    return kept;
+  }
+
   function readingLines(text, options) {
     const marked = options && Array.isArray(options.lines) ? options.lines : null;
     if (marked && marked.length) {
@@ -1759,6 +1835,7 @@
     let pendingArticle = "";
     let standaloneHeader = false;
     let sectionConfidence = null;
+    let pastFooter = false;
     function uncertain(named, tenths, digitsConfidence, lineScore) {
       const courtesy = named.name === "Courtesy check";
       const readScore = lowerScore(sectionConfidence, lineScore);
@@ -1776,6 +1853,10 @@
       const indent = (String(raw).match(/^[ \t]*/) || [""])[0].length;
       const line = String(raw).trim();
       if (!line) return;
+      if (pastFooter || isTicketFooter(line)) {
+        pastFooter = true;
+        return;
+      }
       const note = indent > 0 || /^\*/.test(line);
       if (!date) {
         const foundDate = labeledDate(line);
@@ -1894,6 +1975,7 @@
             const ruled = applyJobNameRule(nameRules, heading || line, item.digits);
             if (ruled) named = { name: ruled, confident: true };
           }
+          named = settleJobName(named);
           if (!named.name) return;
           const confidence = confidenceForDigits(tokens, item.digits);
           const job = {
@@ -1996,7 +2078,7 @@
       vehicle = year + " " + titleCaseWords(make + " " + model);
       vehicleConfident = true;
     }
-    return { vehicle, vehicleConfident, date, jobs };
+    return { vehicle, vehicleConfident, date, jobs: dedupeJobs(jobs) };
   }
 
   function imageSizeFromBytes(bytes) {
@@ -2162,6 +2244,7 @@
     isFluidService,
     parseVehicleDetails,
     vehicleDetailCrop,
+    articleColumnCrop,
     dropSlot,
     scrollVelocity,
     positionWrites,
