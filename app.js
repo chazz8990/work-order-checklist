@@ -630,6 +630,76 @@
     applyTheme(id);
   }
 
+  function cameraSmileyEnabled() {
+    try { return localStorage.getItem("work-order-camera-smiley") !== "off"; }
+    catch (error) { return true; }
+  }
+
+  function cameraSmileyNode() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 64 64");
+    svg.setAttribute("width", "55");
+    svg.setAttribute("height", "55");
+    svg.setAttribute("aria-hidden", "true");
+    const face = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    face.setAttribute("cx", "32");
+    face.setAttribute("cy", "32");
+    face.setAttribute("r", "30");
+    face.setAttribute("fill", "#FFD60A");
+    face.setAttribute("stroke", "#E6B800");
+    face.setAttribute("stroke-width", "2");
+    const leftEye = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    leftEye.setAttribute("cx", "22");
+    leftEye.setAttribute("cy", "26");
+    leftEye.setAttribute("r", "3.4");
+    leftEye.setAttribute("fill", "#1C2430");
+    const rightEye = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    rightEye.setAttribute("cx", "42");
+    rightEye.setAttribute("cy", "26");
+    rightEye.setAttribute("r", "3.4");
+    rightEye.setAttribute("fill", "#1C2430");
+    const smile = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    smile.setAttribute("d", "M18 36c4 8 24 8 28 0");
+    smile.setAttribute("fill", "none");
+    smile.setAttribute("stroke", "#1C2430");
+    smile.setAttribute("stroke-width", "3.2");
+    smile.setAttribute("stroke-linecap", "round");
+    svg.append(face, leftEye, rightEye, smile);
+    const node = el("div", { class: "camera-smiley", "aria-hidden": "true" });
+    node.append(svg);
+    return node;
+  }
+
+  function syncCameraSmiley() {
+    let node = document.querySelector(".camera-smiley");
+    if (!node) {
+      node = cameraSmileyNode();
+      document.body.append(node);
+    }
+    node.classList.toggle("is-on", cameraSmileyEnabled());
+  }
+
+  function cameraSmileyToggle() {
+    const box = el("input", {
+      type: "checkbox",
+      "aria-label": "Camera smiley"
+    });
+    box.checked = cameraSmileyEnabled();
+    box.addEventListener("click", (event) => event.stopPropagation());
+    box.addEventListener("change", () => {
+      try {
+        localStorage.setItem("work-order-camera-smiley", box.checked ? "on" : "off");
+      } catch (error) { /* storage can be blocked */ }
+      syncCameraSmiley();
+    });
+    const row = el("label", { class: "smiley-toggle" }, [
+      el("span", { text: "Camera smiley" }),
+      box
+    ]);
+    row.addEventListener("click", (event) => event.stopPropagation());
+    return row;
+  }
+
   function themeMark(on) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 20 20");
@@ -647,12 +717,15 @@
   }
 
   function themeChoices() {
-    const group = el("div", { class: "theme-menu", role: "group", "aria-label": "Color scheme" }, [
-      el("p", { class: "theme-label", text: "Color scheme" })
+    const grid = el("div", { class: "theme-grid", role: "radiogroup", "aria-label": "Color scheme" });
+    const group = el("section", { class: "menu-card" }, [
+      el("p", { class: "menu-section", text: "Appearance" }),
+      grid,
+      cameraSmileyToggle()
     ]);
     function paint() {
       const current = currentTheme();
-      group.querySelectorAll(".theme-option").forEach((button) => {
+      group.querySelectorAll(".theme-chip").forEach((button) => {
         const on = button.getAttribute("data-theme-id") === current;
         button.classList.toggle("is-current", on);
         button.setAttribute("aria-checked", on ? "true" : "false");
@@ -663,8 +736,8 @@
     THEME_CHOICES.forEach((theme) => {
       const button = el("button", {
         type: "button",
-        class: "theme-option",
-        role: "menuitemradio",
+        class: "theme-chip",
+        role: "radio",
         "data-theme-id": theme.id
       }, [
         el("span", { class: "theme-swatch", "data-swatch": theme.id, "aria-hidden": "true" }),
@@ -677,7 +750,7 @@
         applyTheme(theme.id);
         paint();
       });
-      group.append(button);
+      grid.append(button);
     });
     group.addEventListener("click", (event) => event.stopPropagation());
     paint();
@@ -785,17 +858,26 @@
       menuItems.push(goalMenu());
       menuItems.push(themeChoices());
     }
-    if (signedIn && !state.passwordSetup && route.name !== "invites") {
-      menuItems.push(el("a", { href: "#invites", class: "top-link menu-item", role: "menuitem", text: "Invite someone" }));
-    }
     if (signedIn) {
-      menuItems.push(el("button", {
+      const account = el("section", { class: "menu-card menu-account" }, [
+        el("p", { class: "menu-section", text: "Account" })
+      ]);
+      if (!state.passwordSetup && route.name !== "invites") {
+        account.append(el("a", {
+          href: "#invites",
+          class: "menu-account-link",
+          role: "menuitem",
+          text: "Invite someone"
+        }));
+      }
+      account.append(el("button", {
         type: "button",
-        class: "top-button menu-item",
+        class: "menu-signout",
         role: "menuitem",
         text: "Sign out",
         onclick: onSignOut
       }));
+      menuItems.push(account);
     }
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
@@ -1158,15 +1240,18 @@
       max: "80",
       step: "0.1",
       value: String(readGoalHours()),
-      "aria-label": "Week goal hours"
+      "aria-label": "Weekly goal"
     });
     input.addEventListener("click", (event) => event.stopPropagation());
     input.addEventListener("change", () => {
       input.value = String(writeGoalHours(input.value));
     });
-    const group = el("label", { class: "goal-field" }, [
-      el("span", { class: "theme-label", text: "Week goal" }),
-      el("span", { class: "goal-edit" }, [input, el("span", { text: "hrs" })])
+    const group = el("section", { class: "menu-card" }, [
+      el("p", { class: "menu-section", text: "Weekly goal" }),
+      el("label", { class: "goal-field" }, [
+        el("span", { class: "menu-row-label", text: "Weekly goal" }),
+        el("span", { class: "goal-edit" }, [input, el("span", { text: "hrs" })])
+      ])
     ]);
     group.addEventListener("click", (event) => event.stopPropagation());
     return group;
@@ -1271,9 +1356,6 @@
       ]));
     }
     if (!compact) {
-      const best = el("p", { class: "week-goal-meta", text: "Best week " + Logic.formatHours(model.report.bestTenths) + " hrs" });
-      if (model.report.newRecord) best.append(el("span", { class: "week-goal-record", text: "New record!" }));
-      kids.push(best);
       kids.push(el("p", { class: "week-goal-open", text: "+" + open + " open" }));
     }
     return el("div", { class: "week-goal-face week-goal-front" }, kids);
@@ -2364,7 +2446,7 @@
   }
 
   function enableJobDrag(list, selector, onDrop) {
-    const HOLD_MS = 2000;
+    const HOLD_MS = 1000;
     const SLOP_PX = 10;
     list.addEventListener("pointerdown", (event) => {
       const handle = event.target.closest ? event.target.closest(".drag-handle") : null;
@@ -2372,7 +2454,9 @@
       if (event.button != null && event.button !== 0) return;
       const row = handle.closest(selector);
       if (!row || state.saving) return;
+      event.preventDefault();
       const pointerId = event.pointerId;
+      try { handle.setPointerCapture(pointerId); } catch (error) { /* pointer capture is optional */ }
       const startX = event.clientX;
       const startY = event.clientY;
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -2386,7 +2470,6 @@
       let startScroll = 0;
       let frame = 0;
       let holdTimer = 0;
-      let rippleTimer = 0;
       let gap = 0;
       const session = {
         tracking: false,
@@ -2395,10 +2478,7 @@
       dragSession = session;
       row.classList.add("is-holding");
       handle.classList.add("is-holding");
-
-      function movedPast(ev) {
-        return Math.hypot(ev.clientX - startX, ev.clientY - startY) > SLOP_PX;
-      }
+      document.documentElement.classList.add("is-reordering");
 
       function scrollNow() {
         return scrollNode ? scrollNode.scrollTop : window.scrollY;
@@ -2411,25 +2491,26 @@
         return next;
       }
 
+      function headerBottom() {
+        const parsed = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--topbar-height"));
+        return Number.isFinite(parsed) ? parsed : 48;
+      }
+
       function paint() {
-        if (!rows.length) return;
+        if (!rows.length || origin < 0) return;
         const scrollDelta = scrollNow() - startScroll;
-        const raise = reduced ? 0 : -6;
-        let shift = (pointerY - startY) + scrollDelta + raise;
-        const layoutTop = boxes[origin].top - scrollDelta;
-        const visualTop = layoutTop + shift;
-        const minTop = 8;
-        const maxTop = window.innerHeight - boxes[origin].height - 8;
-        if (visualTop < minTop) shift += minTop - visualTop;
-        else if (visualTop > maxTop) shift -= visualTop - maxTop;
-        const mid = layoutTop + shift + boxes[origin].height / 2;
-        let nextSlot = 0;
-        rows.forEach((_, index) => {
-          if (index === origin) return;
-          const center = boxes[index].top - scrollDelta + boxes[index].height / 2;
-          if (mid > center) nextSlot += 1;
+        const shift = (pointerY - startY) + scrollDelta;
+        const centers = boxes.map((box, index) => {
+          if (index === origin) return box.top + box.height / 2 + (pointerY - startY);
+          return box.top - scrollDelta + box.height / 2;
         });
-        slot = nextSlot;
+        const nextSlot = Logic.dropSlot(centers, origin, centers[origin]);
+        if (nextSlot !== slot) {
+          slot = nextSlot;
+          if (navigator.vibrate) {
+            try { navigator.vibrate(10); } catch (error) { /* haptics are optional */ }
+          }
+        }
         const sequence = order();
         const tops = new Map();
         let y = boxes[0].top;
@@ -2437,9 +2518,9 @@
           tops.set(index, y);
           y += boxes[index].height + gap;
         });
+        const lift = reduced ? "" : " scale(1.03)";
         rows.forEach((item, index) => {
           if (item === row) {
-            const lift = reduced ? "" : " scale(1.03)";
             item.style.transform = "translate3d(0," + shift + "px,0)" + lift;
             return;
           }
@@ -2448,26 +2529,20 @@
         });
       }
 
-      let liftedAt = 0;
-
       function tick() {
         if (phase !== "track") return;
-        const follow = reduced || (performance.now() - liftedAt) >= 280 || Math.abs(pointerY - startY) > 3;
-        const edge = 64;
-        let velocity = 0;
-        if (follow && pointerY < edge) velocity = -Math.max(4, Math.round((edge - pointerY) / 4));
-        else if (follow && pointerY > window.innerHeight - edge) velocity = Math.max(4, Math.round((pointerY - (window.innerHeight - edge)) / 4));
+        const velocity = Logic.scrollVelocity(pointerY, headerBottom() + 56, window.innerHeight - 56);
         if (velocity) {
           if (scrollNode) scrollNode.scrollTop += velocity;
           else window.scrollBy(0, velocity);
         }
-        if (follow) paint();
+        paint();
         frame = requestAnimationFrame(tick);
       }
 
       function cleanupMotion() {
         list.classList.remove("is-sorting");
-        row.classList.remove("is-holding", "is-rippling", "is-lifted");
+        row.classList.remove("is-holding", "is-lifted");
         handle.classList.remove("is-holding", "is-dragging");
         document.documentElement.classList.remove("is-reordering");
         rows.forEach((item) => {
@@ -2478,21 +2553,21 @@
 
       function detach() {
         clearTimeout(holdTimer);
-        clearTimeout(rippleTimer);
         cancelAnimationFrame(frame);
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("pointercancel", onCancel);
         handle.removeEventListener("lostpointercapture", onLost);
-        try { handle.releasePointerCapture(pointerId); } catch (error) { /* capture is optional */ }
+        try {
+          if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+        } catch (error) { /* capture is already gone */ }
         if (dragSession === session) dragSession = null;
       }
 
       function settle() {
         const first = row.getBoundingClientRect();
         cleanupMotion();
-        const sequence = order();
-        sequence.forEach((index) => list.append(rows[index]));
+        order().forEach((index) => list.append(rows[index]));
         if (slot === origin || typeof onDrop !== "function") return;
         const last = row.getBoundingClientRect();
         const dy = first.top - last.top;
@@ -2501,9 +2576,9 @@
           return;
         }
         row.style.transition = "none";
-        row.style.transform = "translate3d(0," + dy + "px,0) scale(1.03)";
+        row.style.transform = "translate3d(0," + dy + "px,0)";
         row.getBoundingClientRect();
-        row.style.transition = "transform 180ms ease";
+        row.style.transition = "transform 150ms ease";
         row.style.transform = "";
         let settled = false;
         const done = () => {
@@ -2513,7 +2588,7 @@
           onDrop();
         };
         row.addEventListener("transitionend", done, { once: true });
-        setTimeout(done, 240);
+        setTimeout(done, 220);
       }
 
       function end(commit) {
@@ -2528,15 +2603,12 @@
 
       function onMove(ev) {
         if (phase === "done" || ev.pointerId !== pointerId) return;
+        if (ev.cancelable) ev.preventDefault();
         if (phase === "hold") {
-          if (movedPast(ev)) end(false);
+          if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > SLOP_PX) end(false);
           return;
         }
         pointerY = ev.clientY;
-        if (phase === "track") {
-          ev.preventDefault();
-          paint();
-        }
       }
 
       function onUp(ev) {
@@ -2545,12 +2617,12 @@
       }
 
       function onCancel(ev) {
-        if (phase === "done" || (ev && ev.pointerId !== pointerId)) return;
-        end(phase === "track");
+        if (phase === "done" || (ev && ev.pointerId != null && ev.pointerId !== pointerId)) return;
+        end(false);
       }
 
       function onLost(ev) {
-        if (phase === "done" || (ev && ev.pointerId !== pointerId)) return;
+        if (phase === "done" || (ev && ev.pointerId != null && ev.pointerId !== pointerId)) return;
         end(phase === "track");
       }
 
@@ -2568,17 +2640,15 @@
       }
 
       function beginTrack() {
-        if (phase === "done" || phase === "track") return;
+        if (phase !== "hold") return;
         phase = "track";
         session.tracking = true;
-        row.classList.remove("is-holding", "is-rippling");
+        row.classList.remove("is-holding");
         handle.classList.remove("is-holding");
         row.classList.add("is-lifted");
         handle.classList.add("is-dragging");
-        document.documentElement.classList.add("is-reordering");
         list.classList.add("is-sorting");
-        try { handle.setPointerCapture(pointerId); } catch (error) { /* pointer capture is optional */ }
-        if (!reduced && navigator.vibrate) {
+        if (navigator.vibrate) {
           try { navigator.vibrate(18); } catch (error) { /* haptics are optional */ }
         }
         rows = [...list.querySelectorAll(selector)].filter((item) => item.isConnected);
@@ -2592,29 +2662,14 @@
         scrollNode = findScrollParent(list);
         startScroll = scrollNow();
         slot = origin;
-        liftedAt = performance.now();
         rows.forEach((item) => {
-          if (item === row || reduced) item.style.transition = "none";
-          else item.style.transition = "transform 180ms ease";
+          item.style.transition = item === row || reduced ? "none" : "transform 150ms ease";
         });
         frame = requestAnimationFrame(tick);
       }
 
-      function arm() {
-        if (phase !== "hold") return;
-        if (reduced) {
-          beginTrack();
-          return;
-        }
-        phase = "ripple";
-        row.classList.remove("is-holding");
-        handle.classList.remove("is-holding");
-        row.classList.add("is-rippling");
-        rippleTimer = setTimeout(beginTrack, 480);
-      }
-
-      holdTimer = setTimeout(arm, HOLD_MS);
-      window.addEventListener("pointermove", onMove);
+      holdTimer = setTimeout(beginTrack, HOLD_MS);
+      window.addEventListener("pointermove", onMove, { passive: false });
       window.addEventListener("pointerup", onUp);
       window.addEventListener("pointercancel", onCancel);
       handle.addEventListener("lostpointercapture", onLost);
@@ -3671,17 +3726,7 @@
     const y = resetScroll ? 0 : window.scrollY;
     const dual = mode !== "single" && state.session && !state.passwordSetup && (route.name === "history" || route.name === "ticket");
     mount(dual ? dualPage(mode) : viewFor(route));
-    syncTopbarHeight();
     window.scrollTo(0, y);
-  }
-
-  function syncTopbarHeight() {
-    const bar = document.querySelector(".topbar");
-    if (!bar) return;
-    const pad = parseFloat(getComputedStyle(bar).paddingTop) || 0;
-    const row = Math.round(bar.offsetHeight - pad);
-    if (row < 1) return;
-    document.documentElement.style.setProperty("--topbar-row", row + "px");
   }
 
   function markStandalone() {
@@ -3753,11 +3798,7 @@
       if (dragSession) dragSession.finish(dragSession.tracking);
       return;
     }
-    if (document.visibilityState === "visible") {
-      markStandalone();
-      syncTopbarHeight();
-      requestAnimationFrame(syncTopbarHeight);
-    }
+    if (document.visibilityState === "visible") markStandalone();
     if (!state.session || state.editing || state.passwordSetup || reorderDepth > 0) return;
     refresh();
   }
@@ -4141,8 +4182,6 @@
     const remeasureTopbar = () => {
       markStandalone();
       applySideBand();
-      syncTopbarHeight();
-      requestAnimationFrame(syncTopbarHeight);
     };
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", remeasureTopbar);
@@ -4209,6 +4248,7 @@
 
   function boot() {
     applySavedTheme();
+    syncCameraSmiley();
     if (!Logic) {
       renderStaticMessage("Checklist", "The page scripts did not load.");
       return;
