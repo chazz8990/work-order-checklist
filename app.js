@@ -43,8 +43,8 @@
   let goalCountdown = false;
 
   document.addEventListener("touchmove", (event) => {
-    if (!dragSession || !dragSession.tracking) return;
-    event.preventDefault();
+    if (!dragSession) return;
+    if (event.cancelable) event.preventDefault();
   }, { passive: false });
 
   function el(tag, attrs, children) {
@@ -2420,7 +2420,7 @@
     const button = el("button", {
       type: "button",
       class: "drag-handle",
-      "aria-label": "Hold to move"
+      "aria-label": "Drag to reorder"
     });
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 24 18");
@@ -2441,12 +2441,15 @@
       event.preventDefault();
       stopToggle(event);
     });
+    button.addEventListener("touchstart", (event) => {
+      if (event.cancelable) event.preventDefault();
+    }, { passive: false });
     button.addEventListener("contextmenu", (event) => event.preventDefault());
     return button;
   }
 
   function enableJobDrag(list, selector, onDrop) {
-    const HOLD_MS = 1000;
+    const HOLD_MS = 350;
     const SLOP_PX = 10;
     list.addEventListener("pointerdown", (event) => {
       const handle = event.target.closest ? event.target.closest(".drag-handle") : null;
@@ -2518,7 +2521,7 @@
           tops.set(index, y);
           y += boxes[index].height + gap;
         });
-        const lift = reduced ? "" : " scale(1.03)";
+        const lift = reduced ? "" : " scale(1.045)";
         rows.forEach((item, index) => {
           if (item === row) {
             item.style.transform = "translate3d(0," + shift + "px,0)" + lift;
@@ -2618,7 +2621,7 @@
 
       function onCancel(ev) {
         if (phase === "done" || (ev && ev.pointerId != null && ev.pointerId !== pointerId)) return;
-        end(false);
+        end(phase === "track");
       }
 
       function onLost(ev) {
