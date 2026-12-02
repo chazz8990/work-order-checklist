@@ -741,6 +741,57 @@ button.vehicle-title {
   margin: 0.15rem 0;
 }
 
+.date-tap {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  min-height: 2.75rem;
+  color: var(--accent);
+  font-weight: 800;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.date-tap-text {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.14em;
+}
+
+.date-tap-icon {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: 0 0 auto;
+}
+
+.date-tap input[type="date"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0.02;
+  border: 0;
+  cursor: pointer;
+  font-size: 1rem;
+}
+
+.ticket-link { position: relative; }
+
+.ticket-link .ticket-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.ticket-link .vehicle,
+.ticket-link .hrs {
+  color: inherit;
+  text-decoration: none;
+}
+
 .ticket-summary {
   position: sticky;
   top: calc(var(--topbar-height, 4.5rem) + 0.35rem);

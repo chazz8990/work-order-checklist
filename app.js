@@ -311,6 +311,7 @@
         if (Object.prototype.hasOwnProperty.call(fields, "pausedAt")) patch.paused_at = fields.pausedAt || null;
         if (Object.prototype.hasOwnProperty.call(fields, "rtiAt")) patch.rti_at = fields.rtiAt || null;
         if (Object.prototype.hasOwnProperty.call(fields, "vehicle")) patch.vehicle = fields.vehicle;
+        if (Object.prototype.hasOwnProperty.call(fields, "date")) patch.ticket_date = fields.date;
         const { data, error } = await client
           .from("tickets")
           .update(patch)
@@ -1211,17 +1212,20 @@
   }
 
   function historyTicketLink(ticket) {
-    return el("a", {
+    return el("div", {
       class: "ticket-link",
-      href: "#" + ticket.id,
       "data-ticket-id": ticket.id
     }, [
-      el("span", { class: "vehicle", text: ticket.vehicle }),
-      el("span", {
-        class: "meta",
-        text: Logic.formatShortDate(ticket.date) + " · " + Logic.progressLabel(ticket)
-      }),
-      el("span", { class: "hrs", text: Logic.formatHours(Logic.ticketTenths(ticket)) + " hrs" })
+      el("a", { class: "vehicle ticket-open", href: "#" + ticket.id, text: ticket.vehicle }),
+      el("span", { class: "meta" }, [
+        dateTap(ticket, { short: true }),
+        " · " + Logic.progressLabel(ticket)
+      ]),
+      el("a", {
+        class: "hrs ticket-open",
+        href: "#" + ticket.id,
+        text: Logic.formatHours(Logic.ticketTenths(ticket)) + " hrs"
+      })
     ]);
   }
 
@@ -1560,16 +1564,22 @@
         const finished = Logic.ticketFinished(ticket);
         const total = Logic.ticketTenths(ticket);
         const done = Logic.doneTenths(ticket);
-        days.append(el("a", {
-          class: "ticket-link day-ticket" + (finished ? "" : " is-progress"),
-          href: "#" + ticket.id
+        const status = finished
+          ? "Finished"
+          : "In progress · " + Logic.formatHours(done) + " of " + Logic.formatHours(total);
+        days.append(el("div", {
+          class: "ticket-link day-ticket" + (finished ? "" : " is-progress")
         }, [
-          el("span", { class: "vehicle", text: ticket.vehicle }),
-          el("span", {
-            class: "meta",
-            text: finished ? "Finished" : "In progress · " + Logic.formatHours(done) + " of " + Logic.formatHours(total)
-          }),
-          el("span", { class: "hrs", text: Logic.formatHours(finished ? total : done) + " hrs" })
+          el("a", { class: "vehicle ticket-open", href: "#" + ticket.id, text: ticket.vehicle }),
+          el("span", { class: "meta" }, [
+            dateTap(ticket, { short: true }),
+            " · " + status
+          ]),
+          el("a", {
+            class: "hrs ticket-open",
+            href: "#" + ticket.id,
+            text: Logic.formatHours(finished ? total : done) + " hrs"
+          })
         ]));
       });
     });
@@ -1902,9 +1912,111 @@
       if (inflight.get(job.id) === seq) inflight.delete(job.id);
     }
     if (saved && finishing && allJobsChecked(ticket) && Logic.ticketList(ticket) === "open") {
+      await offerMoveToToday(ticket);
       await offerFinish(ticket);
       if (currentRoute().name === "ticket") render();
     }
+  }
+
+  function calendarIcon() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("class", "date-tap-icon");
+    svg.setAttribute("aria-hidden", "true");
+    const body = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    body.setAttribute("x", "3.5");
+    body.setAttribute("y", "5");
+    body.setAttribute("width", "17");
+    body.setAttribute("height", "15");
+    body.setAttribute("rx", "2");
+    body.setAttribute("fill", "none");
+    body.setAttribute("stroke", "currentColor");
+    body.setAttribute("stroke-width", "2");
+    const top = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    top.setAttribute("d", "M3.5 10h17M8 3.5v4M16 3.5v4");
+    top.setAttribute("fill", "none");
+    top.setAttribute("stroke", "currentColor");
+    top.setAttribute("stroke-width", "2");
+    top.setAttribute("stroke-linecap", "round");
+    svg.append(body, top);
+    return svg;
+  }
+
+  async function saveTicketDate(ticket, day) {
+    if (state.saving) return false;
+    if (!Logic.parseCivilDate(day)) {
+      setError("Enter a date.");
+      return false;
+    }
+    if (day === ticket.date) return true;
+    if (Logic.isFutureCivilDate(day)) {
+      setError("That date is in the future.");
+      return false;
+    }
+    const previous = ticket.date;
+    state.saving = true;
+    noteLocalEdit();
+    ticket.date = day;
+    setStatus("Saving…");
+    try {
+      await state.api.patchTicket(ticket.id, { date: day });
+      state.saving = false;
+      setStatus("Saved");
+      setError("");
+      const route = currentRoute();
+      if (route.name === "daily") {
+        const next = "#daily/" + Logic.payWeekSunday(day) + "/" + day;
+        if (location.hash !== next) {
+          location.hash = next;
+          return true;
+        }
+      }
+      render();
+      return true;
+    } catch (error) {
+      ticket.date = previous;
+      state.saving = false;
+      setStatus("");
+      setError(error.message || "Could not change the date.");
+      render();
+      return false;
+    }
+  }
+
+  function dateTap(ticket, options) {
+    const short = options && options.short;
+    const label = short ? Logic.formatShortDate(ticket.date) : Logic.formatLongDate(ticket.date);
+    const input = el("input", {
+      type: "date",
+      value: ticket.date,
+      max: Logic.chicagoDate(new Date()),
+      "aria-label": "Change the date this ticket counts on"
+    });
+    const control = el("label", { class: "date-tap" + (short ? " is-short" : "") }, [
+      calendarIcon(),
+      el("span", { class: "date-tap-text", text: label }),
+      input
+    ]);
+    control.addEventListener("click", (event) => event.stopPropagation());
+    input.addEventListener("change", () => {
+      const day = input.value;
+      if (!day || day === ticket.date) return;
+      saveTicketDate(ticket, day).then((ok) => {
+        if (!ok) input.value = ticket.date;
+      });
+    });
+    return control;
+  }
+
+  async function offerMoveToToday(ticket) {
+    const today = Logic.chicagoDate(new Date());
+    if (!ticket || !ticket.date || ticket.date >= today) return;
+    const choice = await askChoice("Move to today?", [
+      { id: "today", label: "Move to today", primary: true },
+      { id: "keep", label: "Keep " + Logic.formatShortDate(ticket.date), secondary: true }
+    ]);
+    if (choice !== "today") return;
+    await saveTicketDate(ticket, today);
   }
 
   async function uncheckAll(ticket) {
@@ -3045,7 +3157,7 @@
     return [
       el("p", { class: "back" }, [el("a", { href: "#", text: "All tickets" })]),
       vehicleTitle(ticket),
-      el("p", { class: "ticket-date", text: Logic.formatLongDate(ticket.date) }),
+      el("p", { class: "ticket-date" }, [dateTap(ticket)]),
       summary,
       ticket.checkHours ? el("p", { class: "uncertain-note", text: "Check the hours" }) : null,
       el("p", { class: "progress", "data-progress": "true", text: Logic.progressLabel(ticket) }),
