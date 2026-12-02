@@ -1276,35 +1276,6 @@ input.is-uncertain {
   font-size: 16px;
   pointer-events: none;
 }
-.redact-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: rgba(16, 24, 32, 0.72);
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding: 12px;
-}
-.redact-card {
-  width: min(40rem, 100%);
-  max-height: 100%;
-  overflow: auto;
-  background: var(--paper);
-  color: var(--ink);
-  border-radius: 16px;
-  padding: 0.8rem;
-}
-.redact-stage { position: relative; margin: 0.4rem 0 0.8rem; }
-.redact-image { width: 100%; height: auto; display: block; border-radius: 8px; }
-.redact-box {
-  position: absolute;
-  background: #000;
-  touch-action: none;
-  cursor: move;
-}
-.redact-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
-
 .photo-progress:empty { display: none; }
 .photo-progress { margin: 0.4rem 0 0; font-weight: 800; }
 
