@@ -2023,6 +2023,7 @@
     positionWrites,
     isMissingFluidsColumn,
     normalizeJobName,
+    applyJobNameRule,
     tireQtyAfterArticle,
     alignmentAction,
     soldAlignmentPatch,

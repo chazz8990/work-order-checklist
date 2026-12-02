@@ -764,7 +764,7 @@
         text: "Add ticket",
         "data-nav": "add",
         "aria-current": onAdd ? "page" : false,
-        onclick: () => startPagePicker(null)
+        onclick: () => openPhotoChoices(null)
       }));
     }
     const menuItems = [];
@@ -1335,7 +1335,7 @@
         type: "button",
         class: "button-primary",
         text: "Add ticket",
-        onclick: () => startPagePicker(null)
+        onclick: () => openPhotoChoices(null)
       }));
       blocks.push(el("a", { class: "text-button", href: "#new", text: "Add manually" }));
       return blocks;
@@ -3258,8 +3258,11 @@
         }),
         el("input", {
           class: "job-hours-input",
-          type: "text",
+          type: "number",
           inputmode: "decimal",
+          min: "0",
+          max: "20",
+          step: "0.1",
           placeholder: "0.0",
           "aria-label": "Hours"
         }),
@@ -3347,18 +3350,23 @@
           setError("Each job needs hours.");
           return;
         }
+        if (!/^\d{1,2}(\.\d)?$/.test(raw)) {
+          setError("Hours must be from 0 to 20, like 1.2.");
+          return;
+        }
         let tenths;
         try {
           tenths = Logic.toTenths(raw);
         } catch (error) {
-          setError("Hours must be a number like 0.7.");
+          setError("Hours must be from 0 to 20, like 1.2.");
           return;
         }
-        if (tenths < 0 || tenths > 999) {
-          setError("Hours must be between 0 and 99.9.");
+        if (tenths < 0 || tenths > 200) {
+          setError("Hours must be between 0 and 20.");
           return;
         }
-        jobs.push({ name, tenths, fluids: readFluidEditor(row) });
+        const ruled = Logic.applyJobNameRule(state.nameRules, name, "");
+        jobs.push({ name: ruled || name, tenths, fluids: readFluidEditor(row) });
       }
       if (jobs.length === 0) {
         setError("Add at least one job.");
@@ -3716,6 +3724,16 @@
         el("p", { text: state.error || (pageTicket ? "Add a photo to this ticket" : "Add from photos") }),
         el("button", { type: "button", class: "button-primary", text: "Take photos", onclick: () => startCamera(pageTicket) }),
         el("button", { type: "button", class: "button-small", text: "Choose photos", onclick: () => startLibrary(pageTicket) }),
+        pageTicket ? null : el("button", {
+          type: "button",
+          class: "button-small",
+          text: "Enter manually",
+          onclick: () => {
+            state.addChoice = false;
+            pageTicket = null;
+            location.hash = "new";
+          }
+        }),
         el("button", {
           type: "button",
           class: "text-button",
