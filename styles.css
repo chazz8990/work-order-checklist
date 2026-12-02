@@ -1296,6 +1296,7 @@ input.is-uncertain {
 .privacy-size { display: flex; gap: 0.4rem; align-items: center; }
 .privacy-step { min-width: 44px; min-height: 44px; font-size: 1.35rem; line-height: 1; padding: 0; }
 .privacy-note { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.85rem; }
+.reader-note { margin: 0.2rem 0 0.6rem; color: var(--muted); font-size: 0.85rem; font-weight: 700; }
 
 .photo-progress:empty { display: none; }
 .photo-progress { margin: 0.4rem 0 0; font-weight: 800; }
