@@ -3173,13 +3173,87 @@
     return canvas;
   }
 
+  function suppressGlare(canvas) {
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return canvas;
+    const width = canvas.width;
+    const height = canvas.height;
+    const image = context.getImageData(0, 0, width, height);
+    const pixels = image.data;
+    const grid = 24;
+    const cols = Math.max(1, Math.ceil(width / grid));
+    const sum = new Float64Array(cols * Math.max(1, Math.ceil(height / grid)));
+    const count = new Uint32Array(sum.length);
+    for (let y = 0; y < height; y += 2) {
+      for (let x = 0; x < width; x += 2) {
+        const tone = pixels[(y * width + x) * 4];
+        const cell = Math.floor(y / grid) * cols + Math.floor(x / grid);
+        sum[cell] += tone;
+        count[cell] += 1;
+      }
+    }
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const offset = (y * width + x) * 4;
+        const cell = Math.floor(y / grid) * cols + Math.floor(x / grid);
+        const paper = count[cell] ? sum[cell] / count[cell] : pixels[offset];
+        let tone = pixels[offset];
+        if (tone > 205 && tone > paper + 28) tone = paper;
+        pixels[offset] = tone;
+        pixels[offset + 1] = tone;
+        pixels[offset + 2] = tone;
+      }
+    }
+    context.putImageData(image, 0, 0);
+    return canvas;
+  }
+
+  function cropToPaper(canvas) {
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return canvas;
+    const width = canvas.width;
+    const height = canvas.height;
+    const image = context.getImageData(0, 0, width, height);
+    const pixels = image.data;
+    const rowHits = new Uint32Array(height);
+    const colHits = new Uint32Array(width);
+    const step = 2;
+    for (let y = 0; y < height; y += step) {
+      for (let x = 0; x < width; x += step) {
+        if (pixels[(y * width + x) * 4] < 175) continue;
+        rowHits[y] += 1;
+        colHits[x] += 1;
+      }
+    }
+    const rowNeed = Math.max(4, Math.floor((width / step) * 0.35));
+    const colNeed = Math.max(4, Math.floor((height / step) * 0.35));
+    let top = 0;
+    let bottom = height - 1;
+    let left = 0;
+    let right = width - 1;
+    while (top < height && rowHits[top] < rowNeed) top += step;
+    while (bottom > top && rowHits[bottom] < rowNeed) bottom -= step;
+    while (left < width && colHits[left] < colNeed) left += step;
+    while (right > left && colHits[right] < colNeed) right -= step;
+    if (right - left < width * 0.4 || bottom - top < height * 0.4) return canvas;
+    const cropped = document.createElement("canvas");
+    cropped.width = Math.max(1, right - left);
+    cropped.height = Math.max(1, bottom - top);
+    const croppedContext = cropped.getContext("2d", { alpha: false });
+    if (!croppedContext) return canvas;
+    croppedContext.drawImage(canvas, left, top, cropped.width, cropped.height, 0, 0, cropped.width, cropped.height);
+    return cropped;
+  }
+
   function prepareReaderCanvas(canvas) {
     grayscaleCanvas(canvas);
-    const contrasted = flattenLighting(canvas);
-    const angle = deskewAngle(contrasted);
-    const straight = Math.abs(angle) >= 0.5 ? rotateCanvas(contrasted, -angle) : contrasted;
-    thresholdCanvas(straight);
-    return straight;
+    suppressGlare(canvas);
+    const angle = deskewAngle(canvas);
+    const straight = Math.abs(angle) >= 0.5 ? rotateCanvas(canvas, -angle) : canvas;
+    const page = cropToPaper(straight);
+    const contrasted = flattenLighting(page);
+    thresholdCanvas(contrasted);
+    return contrasted;
   }
 
   async function bitmapForReader(file) {
@@ -3237,9 +3311,25 @@
         vehicleImage = vehicleCanvas;
         canvases.push(vehicleCanvas);
       }
+      const article = Logic.articleColumnCrop(prepared.width, prepared.height);
+      const articleCanvas = document.createElement("canvas");
+      articleCanvas.width = article.width;
+      articleCanvas.height = article.height;
+      const articleContext = articleCanvas.getContext("2d", { alpha: false });
+      let articleImage = null;
+      if (articleContext) {
+        articleContext.drawImage(
+          prepared,
+          article.x, article.y, article.width, article.height,
+          0, 0, article.width, article.height
+        );
+        articleImage = articleCanvas;
+        canvases.push(articleCanvas);
+      }
       return {
         image: prepared,
         vehicleImage: vehicleImage,
+        articleImage: articleImage,
         release: function () {
           canvases.forEach((item) => {
             item.width = 0;
@@ -3282,7 +3372,7 @@
               tessedit_pageseg_mode: "6",
               tessedit_char_whitelist: "0123456789"
             });
-            const digitResult = await worker.recognize(prepared.image, {}, { text: true });
+            const digitResult = await worker.recognize(prepared.articleImage || prepared.image, {}, { text: true });
             digitText = digitResult && digitResult.data ? digitResult.data.text : "";
           } catch (digitError) {
             digitText = "";
