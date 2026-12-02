@@ -180,7 +180,9 @@ Sign out on a shared computer when the list is done. After the invites migration
 node logic.test.js
 ```
 
-GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261202t`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
+The wrench in the app icon is the Material Design “build” glyph, Copyright Google, used under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+
+GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261202v`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
 
 A ticket that is already **Completed** can be marked **RTI** on a chosen date. Its hours then count in that RTI week, and **Undo RTI** puts them back in the completed week.
 
