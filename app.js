@@ -15,6 +15,7 @@
     status: "",
     notice: "",
     photoChoice: false,
+    redaction: null,
     addChoice: false,
     addAnother: false,
     nameRules: [],
@@ -907,6 +908,7 @@
           el("a", { class: "button-small", href: "#new", text: "Add manually" })
         ]) : null,
         photoSheets(),
+        redactLayer(),
         ...parts,
         legalNote()
       ])
@@ -916,7 +918,7 @@
   function legalNote() {
     return el("p", {
       class: "legal-note",
-      text: "Personal tool, not affiliated with Firestone. This account stores the vehicle year, make, and model, the job names, and the hours. Photos are read on this phone and are not saved or uploaded."
+      text: "Personal tool, not affiliated with Firestone. This account stores the vehicle year, make, and model, the job names, and the hours. Photos are not saved. A blacked-out copy may be sent to the reader and is not stored."
     });
   }
 
@@ -3000,6 +3002,30 @@
     return lines;
   }
 
+  function wordsFromOcr(data) {
+    const words = [];
+    const blocks = (data && data.blocks) || [];
+    blocks.forEach((block) => {
+      ((block && block.paragraphs) || []).forEach((paragraph) => {
+        ((paragraph && paragraph.lines) || []).forEach((line) => {
+          ((line && line.words) || []).forEach((word) => {
+            const box = word && (word.bbox || word.box);
+            if (!word || !word.text || !box) return;
+            words.push({
+              text: word.text,
+              confidence: Number(word.confidence),
+              x0: Number(box.x0),
+              y0: Number(box.y0),
+              x1: Number(box.x1),
+              y1: Number(box.y1)
+            });
+          });
+        });
+      });
+    });
+    return words;
+  }
+
   function tokensFromOcr(data) {
     const tokens = [];
     const blocks = (data && data.blocks) || [];
@@ -3582,6 +3608,7 @@
 
     if (review && review.jobs && review.jobs.length) {
       if (review.vehicle && review.vehicle !== "Unknown vehicle") vehicleInput.value = review.vehicle;
+      if (review.vehicleUncertain) vehicleInput.classList.add("is-uncertain");
       if (review.date) dateInput.value = review.date;
       review.jobs.forEach((job) => {
         const row = addRow(job.fluids);
@@ -4190,45 +4217,307 @@
     render();
   }
 
+  function queueRedaction(files, ticket) {
+    state.redactQueue = (files || []).slice();
+    state.redactedBatch = [];
+    state.redactTicket = ticket || null;
+    openNextRedaction();
+  }
+
+  async function locatePrivateWords(file) {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1200 / Math.max(1, bitmap.width));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!context) {
+      if (bitmap.close) bitmap.close();
+      return [];
+    }
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    if (bitmap.close) bitmap.close();
+    const mod = await import(TESSERACT_CDN);
+    const Tesseract = (mod && typeof mod.createWorker === "function") ? mod : mod.default;
+    const worker = await Tesseract.createWorker("eng", 1, {
+      workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/worker.min.js",
+      corePath: "https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0"
+    });
+    try {
+      await worker.setParameters({ tessedit_pageseg_mode: "11" });
+      const result = await worker.recognize(canvas, {}, { blocks: true });
+      const words = wordsFromOcr(result && result.data);
+      if (scale !== 1) {
+        words.forEach((word) => {
+          word.x0 /= scale;
+          word.x1 /= scale;
+          word.y0 /= scale;
+          word.y1 /= scale;
+        });
+      }
+      return words;
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+      await worker.terminate();
+    }
+  }
+
+  async function openNextRedaction() {
+    const file = (state.redactQueue || []).shift();
+    if (!file) {
+      finishRedactionBatch();
+      return;
+    }
+    setStatus("Covering private details…");
+    state.redaction = null;
+    render();
+    let words = [];
+    try {
+      words = await locatePrivateWords(file);
+    } catch (error) {
+      words = [];
+    }
+    const bitmap = await createImageBitmap(file);
+    state.redaction = {
+      bitmap: bitmap,
+      width: bitmap.width,
+      height: bitmap.height,
+      url: URL.createObjectURL(file),
+      boxes: Logic.redactionBoxes(words, bitmap.width, bitmap.height)
+    };
+    setStatus("");
+    render();
+  }
+
+  function finishRedactionBatch() {
+    const fresh = (state.redactedBatch || []).slice();
+    state.redactedBatch = [];
+    const ticket = state.redactTicket;
+    if (pageShots.length && fresh.length) {
+      const all = pageShots.concat(fresh);
+      pageShots = [];
+      state.addAnother = false;
+      pageBatch = false;
+      readChosenPhotos(all, ticket);
+      return;
+    }
+    if (fresh.length === 1) {
+      pageShots = fresh;
+      state.addAnother = true;
+      render();
+      return;
+    }
+    pageTicket = null;
+    readChosenPhotos(fresh, ticket);
+  }
+
+  function exportRedacted(redaction) {
+    const canvas = document.createElement("canvas");
+    canvas.width = redaction.width;
+    canvas.height = redaction.height;
+    const context = canvas.getContext("2d", { alpha: false });
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(redaction.bitmap, 0, 0);
+    context.fillStyle = "#000";
+    (redaction.boxes || []).forEach((box) => {
+      context.fillRect(box.x, box.y, box.w, box.h);
+    });
+    return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  }
+
+  async function approveRedaction() {
+    const redaction = state.redaction;
+    if (!redaction) return;
+    if (!redaction.bitmap) return;
+    const blob = await exportRedacted(redaction);
+    if (!blob) return;
+    URL.revokeObjectURL(redaction.url);
+    if (redaction.bitmap && redaction.bitmap.close) redaction.bitmap.close();
+    state.redaction = null;
+    state.redactedBatch = state.redactedBatch || [];
+    state.redactedBatch.push(blob);
+    openNextRedaction();
+  }
+
+  function cancelRedaction() {
+    const redaction = state.redaction;
+    if (redaction && redaction.url) URL.revokeObjectURL(redaction.url);
+    if (redaction && redaction.bitmap && redaction.bitmap.close) redaction.bitmap.close();
+    state.redaction = null;
+    state.redactQueue = [];
+    state.redactedBatch = [];
+    setStatus("");
+    render();
+  }
+
+  function redactLayer() {
+    const redaction = state.redaction;
+    if (!redaction) return null;
+    const stage = el("div", { class: "redact-stage" });
+    const image = el("img", { class: "redact-image", src: redaction.url, alt: "Blacked-out ticket preview" });
+    stage.append(image);
+    const layer = el("div", { class: "redact-layer" }, [
+      el("div", { class: "redact-card" }, [
+        el("h2", { text: "Cover private details" }),
+        el("p", { class: "lede", text: "Customer details, the shop address, the VIN, the plate, and the mileage are blacked out. Drag a box or add one. Only this covered copy is sent." }),
+        stage,
+        el("div", { class: "redact-actions" }, [
+          el("button", {
+            type: "button",
+            class: "button-small",
+            text: "Add black box",
+            onclick: () => {
+              redaction.boxes.push({
+                x: redaction.width * 0.2,
+                y: redaction.height * 0.2,
+                w: redaction.width * 0.3,
+                h: Math.max(28, redaction.height * 0.04),
+                label: "extra"
+              });
+              render();
+            }
+          }),
+          el("button", { type: "button", class: "button-primary", text: "Looks good, read it", onclick: () => approveRedaction() }),
+          el("button", { type: "button", class: "text-button", text: "Cancel", onclick: () => cancelRedaction() })
+        ])
+      ])
+    ]);
+    let placed = false;
+    function placeBoxes() {
+      if (placed) return true;
+      const scale = image.clientWidth / redaction.width;
+      if (!scale) return false;
+      placed = true;
+      redaction.boxes.forEach((box) => {
+        const node = el("div", { class: "redact-box" });
+        function place() {
+          node.style.left = (box.x * scale) + "px";
+          node.style.top = (box.y * scale) + "px";
+          node.style.width = (box.w * scale) + "px";
+          node.style.height = (box.h * scale) + "px";
+        }
+        place();
+        node.addEventListener("pointerdown", (event) => {
+          event.preventDefault();
+          const startX = event.clientX;
+          const startY = event.clientY;
+          const originX = box.x;
+          const originY = box.y;
+          function move(ev) {
+            box.x = Math.max(0, originX + (ev.clientX - startX) / scale);
+            box.y = Math.max(0, originY + (ev.clientY - startY) / scale);
+            place();
+          }
+          function up() {
+            window.removeEventListener("pointermove", move);
+            window.removeEventListener("pointerup", up);
+          }
+          window.addEventListener("pointermove", move);
+          window.addEventListener("pointerup", up);
+        });
+        stage.append(node);
+      });
+      return true;
+    }
+    function attempt(tries) {
+      if (placeBoxes() || tries > 30) return;
+      requestAnimationFrame(() => attempt(tries + 1));
+    }
+    image.addEventListener("load", () => attempt(0));
+    attempt(0);
+    return layer;
+  }
+
+  function sessionToken() {
+    const session = state.session;
+    if (!session) return "";
+    if (session.access_token) return session.access_token;
+    if (session.session && session.session.access_token) return session.session.access_token;
+    return "";
+  }
+
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const value = String(reader.result || "");
+        const comma = value.indexOf(",");
+        resolve(comma >= 0 ? value.slice(comma + 1) : value);
+      };
+      reader.onerror = () => reject(reader.error || new Error("Could not read the photo."));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function readVision(file) {
+    const token = sessionToken();
+    const cfg = window.WORK_ORDER_CONFIG || {};
+    const url = String(cfg.SUPABASE_URL || "").trim().replace(/\/$/, "");
+    if (!token || !url) return null;
+    const image = await blobToBase64(file);
+    let response;
+    try {
+      response = await fetch(url + "/functions/v1/read-ticket", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          apikey: String(cfg.SUPABASE_ANON_KEY || ""),
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ image: image })
+      });
+    } catch (error) {
+      return null;
+    }
+    if (response.status === 503 || response.status === 404) return null;
+    if (!response.ok) return null;
+    const payload = await response.json();
+    return Logic.visionToParsed(payload);
+  }
+
+  async function readRedactedPhotos(files, onProgress) {
+    const parts = [];
+    for (let index = 0; index < files.length; index += 1) {
+      onProgress({ index: index, count: files.length, progress: 0 });
+      const vision = await readVision(files[index]);
+      if (vision && (vision.jobs || []).some((job) => job && job.tenths > 0)) {
+        parts.push(vision);
+        continue;
+      }
+      const local = await readWorkOrderPhotos([files[index]], function () {});
+      parts.push(local);
+    }
+    return Logic.mergeWorkOrders(parts);
+  }
+
+  function showRedactionPreview(imageUrl, width, height, words) {
+    state.redaction = {
+      bitmap: null,
+      width: width,
+      height: height,
+      url: imageUrl,
+      boxes: Logic.redactionBoxes(words || [], width, height)
+    };
+    render();
+  }
+
   function onCameraPhoto() {
     const files = Array.from(cameraInput.files || []);
     cameraInput.value = "";
     if (!files.length || state.saving) return;
-    pageShots.push(files[0]);
     state.addChoice = false;
-    if (pageShots.length >= 2) {
-      finishPages();
-      return;
-    }
-    state.addAnother = true;
-    render();
+    queueRedaction([files[0]], pageTicket);
   }
 
   function onLibraryPhotos() {
     const files = Array.from(photoInput.files || []);
     photoInput.value = "";
     if (!files.length || state.saving) return;
-    if (pageBatch || pageShots.length) {
-      const ticket = pageTicket;
-      const prior = pageShots.slice();
-      pageShots = [];
-      state.addChoice = false;
-      state.addAnother = false;
-      pageBatch = false;
-      readChosenPhotos(prior.concat(files), ticket);
-      return;
-    }
-    if (files.length === 1) {
-      pageShots = [files[0]];
-      state.addChoice = false;
-      state.addAnother = true;
-      render();
-      return;
-    }
-    const ticket = pageTicket;
-    pageTicket = null;
     state.addChoice = false;
-    readChosenPhotos(files, ticket);
+    state.addAnother = false;
+    queueRedaction(files, pageTicket);
   }
 
   function finishPages() {
@@ -4247,11 +4536,12 @@
   async function readChosenPhotos(files, ticket) {
     state.saving = true;
     state.photoChoice = false;
+    state.redaction = null;
     setError("");
     setStatus("Reading photo…");
     render();
     try {
-      const parsed = await readWorkOrderPhotos(files, (update) => {
+      const parsed = await readRedactedPhotos(files, (update) => {
         const current = (update.index || 0) + 1;
         const count = update.count || files.length;
         const percent = Math.round((update.progress || 0) * 100);
@@ -4535,7 +4825,7 @@
     });
   }
 
-  window.WorkOrderApp = { start, showReadingReview };
+  window.WorkOrderApp = { start, showReadingReview, showRedactionPreview };
   // A local preview sets WORK_ORDER_MANUAL_START and passes its own client.
   if (!window.WORK_ORDER_MANUAL_START) boot();
 })();
