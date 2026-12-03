@@ -180,7 +180,7 @@ Sign out on a shared computer when the list is done. After the invites migration
 node logic.test.js
 ```
 
-GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261203e`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
+GitHub Pages caches `app.js`, `logic.js`, `styles.css`, and `config.js` for about ten minutes. `index.html` loads them with `?v=20261203f`. After each change to those files, bump that value in `index.html` (for example `?v=20261202a`) so a phone loads the new copy.
 
 The Menu label is `Version 0.NN`. `VERSION` is the count of shipped updates: the first merged checklist is 1, shown as Version 0.01. Each release PR sets `VERSION` to one more than the squash-merged updates already on main. `logic.test.js` checks that number against `git log`, so it does not have to be guessed.
 
