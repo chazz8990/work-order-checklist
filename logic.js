@@ -2539,36 +2539,59 @@
     return beach;
   }
 
-  function privacyDescription(lines, height) {
-    let found = null;
+  function privacyHeaderTop(lines, height) {
+    let top = null;
     lines.forEach((line) => {
       line.words.forEach((word) => {
-        if (!privacyWordClose(word.text, "DESCRIPTION")) return;
-        if (word.y0 > height * 0.62) return;
-        if (!found || word.y0 < found.y0) found = word;
+        if (!privacyWordClose(word.text, "DESCRIPTION") && !privacyWordClose(word.text, "ARTICLE")) return;
+        if (word.y0 > height * 0.85) return;
+        if (top == null || word.y0 < top) top = word.y0;
       });
     });
-    return found;
+    return top;
   }
 
-  function privacyRule(rules, height, description) {
-    const candidates = (rules || []).filter((rule) => {
+  function privacyDetailsBottom(lines, height, headerTop) {
+    let bottom = 0;
+    lines.forEach((line) => {
+      if (headerTop != null && line.y0 >= headerTop) return;
+      const text = line.words.map((word) => word.text).join(" ");
+      const digits = text.replace(/\D/g, "");
+      const phone = digits.length >= 10 && digits.length <= 11;
+      const marked = line.words.some((word) => {
+        return privacyWordClose(word.text, "MILEAGE") || privacyWordClose(word.text, "CUSTOMER") || privacyWordClose(word.text, "VEHICLE");
+      });
+      if (!phone && !marked) return;
+      if (line.y0 > height * 0.8) return;
+      if (line.y1 > bottom) bottom = line.y1;
+    });
+    return bottom;
+  }
+
+  function privacyRule(rules, height, headerTop, detailsBottom) {
+    const cap = headerTop == null ? height * 0.55 : headerTop;
+    let candidates = (rules || []).filter((rule) => {
       const span = Number(rule && rule.span);
       const y = Number(rule && rule.y);
-      return span >= 0.55 && y > height * 0.08 && y < height * 0.55;
+      const y1 = rule && rule.y1 != null ? Number(rule.y1) : y;
+      if (!(span >= 0.6) || !Number.isFinite(y)) return false;
+      if (y >= cap) return false;
+      if (y < height * 0.04) return false;
+      return true;
     });
-    if (!candidates.length) return null;
-    if (description) {
-      const above = candidates.filter((rule) => {
-        return rule.y < description.y1 + height * 0.035 && rule.y > description.y0 - height * 0.18;
+    if (detailsBottom) {
+      const below = candidates.filter((rule) => {
+        const edge = rule.y1 != null ? Number(rule.y1) : Number(rule.y);
+        return edge >= detailsBottom - height * 0.01;
       });
-      above.sort((a, b) => {
-        const target = description.y0 - height * 0.012;
-        return Math.abs(a.y - target) - Math.abs(b.y - target);
-      });
-      return above[0] || null;
+      if (below.length) candidates = below;
     }
-    candidates.sort((a, b) => b.y - a.y);
+    if (!candidates.length) return null;
+    if (detailsBottom) {
+      candidates.sort((a, b) => a.y - b.y);
+      return candidates[0];
+    }
+    candidates.sort((a, b) => (b.y1 != null ? b.y1 : b.y) - (a.y1 != null ? a.y1 : a.y));
     return candidates[0];
   }
 
@@ -2578,11 +2601,13 @@
     const saved = privacyFractions(remembered);
     const lines = privacyLines(words);
     const beach = privacyBeach(lines);
-    const description = privacyDescription(lines, h);
-    const rule = privacyRule(rules, h, description);
+    const headerTop = privacyHeaderTop(lines, h);
+    const detailsBottom = privacyDetailsBottom(lines, h, headerTop);
+    const rule = privacyRule(rules, h, headerTop, detailsBottom);
     const padX = w * 0.012;
     const rulePad = Math.max(12, Math.round(h * 0.012));
     const textPad = Math.max(20, Math.round(h * 0.02));
+    const capMargin = Math.max(4, Math.round(h * 0.004));
     let right = null;
     let bottom = null;
     let detected = "none";
@@ -2602,14 +2627,23 @@
     } else {
       return { width: saved.width, height: saved.height, detected: "none" };
     }
-    const yLimit = description ? description.y0 : (rule ? ruleEdge + h * 0.02 : h * 0.55);
+    const yLimit = headerTop != null ? headerTop : (rule ? Number(rule.y) : h * 0.45);
     const customerBottom = privacyCustomerBottom(lines, beach ? beach.x0 : right, yLimit);
     if (customerBottom) {
-      bottom = Math.max(bottom, customerBottom + (rule ? rulePad : textPad));
+      bottom = Math.max(bottom, customerBottom + (rule ? Math.max(8, Math.round(h * 0.008)) : textPad));
     }
+    if (headerTop != null) bottom = Math.min(bottom, headerTop - capMargin);
     let fractions = privacyFractions({ width: right / w, height: bottom / h });
     while (fractions.height * h < bottom - 0.5 && fractions.height < 0.46) {
-      fractions = privacyFractions({ width: fractions.width, height: fractions.height + 0.01 });
+      const next = privacyFractions({ width: fractions.width, height: fractions.height + 0.01 });
+      if (headerTop != null && next.height * h >= headerTop - 0.5) break;
+      fractions = next;
+    }
+    if (headerTop != null && fractions.height * h >= headerTop - 0.5) {
+      fractions = {
+        width: fractions.width,
+        height: Math.floor(((headerTop - 1) / h) * 100) / 100
+      };
     }
     return { width: fractions.width, height: fractions.height, detected: detected };
   }
@@ -2618,46 +2652,107 @@
     const srcW = width | 0;
     const srcH = height | 0;
     if (!srcW || !srcH || !pixels || !pixels.length) return [];
-    const sampleW = Math.min(srcW, 280);
+    const sampleW = Math.min(srcW, 320);
     const sampleH = Math.max(1, Math.round(srcH * sampleW / srcW));
-    const dark = new Uint8Array(sampleW * sampleH);
+    const tone = new Uint8Array(sampleW * sampleH);
     for (let y = 0; y < sampleH; y += 1) {
       const sy = Math.min(srcH - 1, Math.round(y * srcH / sampleH));
       for (let x = 0; x < sampleW; x += 1) {
         const sx = Math.min(srcW - 1, Math.round(x * srcW / sampleW));
         const i = (sy * srcW + sx) * 4;
-        const tone = pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
-        dark[y * sampleW + x] = tone < 155 ? 1 : 0;
+        tone[y * sampleW + x] = (pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114) | 0;
       }
     }
-    const band = Math.max(2, Math.round(sampleW * 0.11));
-    const hits = [];
-    for (let y = band; y < sampleH - band; y += 1) {
-      let count = 0;
-      for (let x = 0; x < sampleW; x += 1) {
-        for (let dy = -band; dy <= band; dy += 2) {
-          if (dark[(y + dy) * sampleW + x]) {
-            count += 1;
-            break;
-          }
+    const colLight = new Float32Array(sampleW);
+    for (let x = 0; x < sampleW; x += 1) {
+      let light = 0;
+      for (let y = 0; y < sampleH; y += 1) if (tone[y * sampleW + x] >= 168) light += 1;
+      colLight[x] = light / sampleH;
+    }
+    let pageLeft = 0;
+    let pageRight = sampleW - 1;
+    let bestLen = 0;
+    let bestL = 0;
+    let bestR = sampleW - 1;
+    let runL = -1;
+    for (let x = 0; x <= sampleW; x += 1) {
+      const paper = x < sampleW && colLight[x] > 0.22;
+      if (paper && runL < 0) runL = x;
+      if (!paper && runL >= 0) {
+        if (x - runL > bestLen) {
+          bestLen = x - runL;
+          bestL = runL;
+          bestR = x - 1;
         }
+        runL = -1;
       }
-      const span = count / sampleW;
-      if (span >= 0.58) hits.push({ y: Math.round(y * srcH / sampleH), span: Math.round(span * 100) / 100 });
     }
+    if (bestLen >= sampleW * 0.35) {
+      pageLeft = bestL;
+      pageRight = bestR;
+    }
+    const pageWidth = Math.max(1, pageRight - pageLeft + 1);
+    const gapAllow = Math.max(1, Math.round(pageWidth * 0.012));
+    const offset = Math.max(3, Math.round(sampleW * 0.012));
+    const hits = [];
+    for (let deg = -10; deg <= 10; deg += 1) {
+      const slope = Math.tan(deg * Math.PI / 180);
+      for (let y = 1; y < sampleH - 1; y += 1) {
+        let run = 0;
+        let longest = 0;
+        let gap = 0;
+        let seen = 0;
+        for (let x = pageLeft; x <= pageRight; x += 1) {
+          const sy = Math.round(y + (x - pageLeft) * slope);
+          seen += 1;
+          if (sy < 0 || sy >= sampleH || tone[sy * sampleW + x] >= 145) {
+            gap += 1;
+            if (gap > gapAllow) run = 0;
+            continue;
+          }
+          run += 1;
+          if (run > longest) longest = run;
+          gap = 0;
+        }
+        if (seen < pageWidth * 0.75) continue;
+        const span = longest / pageWidth;
+        if (span < 0.6) continue;
+        const sideDark = (delta) => {
+          let dark = 0;
+          let count = 0;
+          for (let x = pageLeft; x <= pageRight; x += 2) {
+            const sy = Math.round(y + (x - pageLeft) * slope + delta);
+            if (sy < 0 || sy >= sampleH) continue;
+            count += 1;
+            if (tone[sy * sampleW + x] < 145) dark += 1;
+          }
+          return count ? dark / count : 1;
+        };
+        if (sideDark(offset) > 0.4 || sideDark(-offset) > 0.4) continue;
+        const y0 = Math.min(y, y + slope * (pageRight - pageLeft));
+        const y1 = Math.max(y, y + slope * (pageRight - pageLeft)) + 1;
+        hits.push({ y: y0, y1: y1, span: Math.round(span * 100) / 100 });
+      }
+    }
+    const scaleY = srcH / sampleH;
+    hits.sort((a, b) => a.y - b.y);
     const groups = [];
+    const join = Math.max(2, srcH * 0.015);
     hits.forEach((hit) => {
+      const y = hit.y * scaleY;
+      const y1 = hit.y1 * scaleY;
       const prev = groups[groups.length - 1];
-      if (prev && hit.y - prev.y1 <= Math.round(band * srcH / sampleH)) {
-        prev.y1 = hit.y;
+      if (prev && y - prev.y1 <= join) {
+        prev.y1 = Math.max(prev.y1, y1);
+        prev.y = Math.min(prev.y, y);
         prev.span = Math.max(prev.span, hit.span);
         return;
       }
-      groups.push({ y: hit.y, y1: hit.y, span: hit.span });
+      groups.push({ y: y, y1: y1, span: hit.span });
     });
     return groups.map((group) => ({
-      y: group.y,
-      y1: group.y1,
+      y: Math.round(group.y),
+      y1: Math.round(group.y1),
       span: group.span
     }));
   }

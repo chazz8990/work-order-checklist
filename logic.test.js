@@ -180,14 +180,14 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261203g/);
-assert.match(index, /logic\.js\?v=20261203g/);
-assert.match(index, /app\.js\?v=20261203g/);
-assert.match(index, /styles\.css\?v=20261203g/);
-assert.match(index, /sw-register\.js\?v=20261203g/);
+assert.match(index, /config\.js\?v=20261203h/);
+assert.match(index, /logic\.js\?v=20261203h/);
+assert.match(index, /app\.js\?v=20261203h/);
+assert.match(index, /styles\.css\?v=20261203h/);
+assert.match(index, /sw-register\.js\?v=20261203h/);
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
 const swRegister = fs.readFileSync(path.join(root, "sw-register.js"), "utf8");
-assert.match(sw, /work-order-20261203g/);
+assert.match(sw, /work-order-20261203h/);
 assert.match(sw, /skipWaiting/);
 assert.match(sw, /clients\.claim/);
 assert.match(swRegister, /controllerchange/);
@@ -760,11 +760,13 @@ const phoneAboveRule = fitWords.concat([
 ]);
 const phoneFit = logic.privacyFit(1000, 1000, phoneAboveRule, [{ y: 336, y1: 346, span: 0.94 }], { width: 0.55, height: 0.28 });
 assert.strictEqual(phoneFit.detected, "both");
-assert.ok(phoneFit.height * 1000 >= 346 + 8);
+assert.ok(phoneFit.height * 1000 > 346);
 assert.ok(phoneFit.height * 1000 > 334);
+assert.ok(phoneFit.height * 1000 < 360);
 const phoneOnly = logic.privacyFit(1000, 1000, phoneAboveRule, [], { width: 0.55, height: 0.28 });
 assert.strictEqual(phoneOnly.detected, "beach");
-assert.ok(phoneOnly.height * 1000 >= 334 + 20);
+assert.ok(phoneOnly.height * 1000 >= 334 + 12);
+assert.ok(phoneOnly.height * 1000 < 360);
 const ruleOnly = logic.privacyFit(1000, 1000, [{ text: "Description", x0: 40, y0: 360, x1: 180, y1: 384 }], fitRules, { width: 0.5, height: 0.28 });
 assert.strictEqual(ruleOnly.detected, "rule");
 assert.ok(ruleOnly.width >= 0.55);
@@ -779,6 +781,102 @@ for (let x = 0; x < 40; x += 1) {
 }
 const scanned = logic.privacyRulesFromPixels(pixels, 40, 80);
 assert.ok(scanned.some((rule) => rule.y <= 50 && rule.y1 >= 50 && rule.span >= 0.9));
+const sceneW = 640;
+const sceneH = 360;
+const scene = new Uint8ClampedArray(sceneW * sceneH * 4);
+for (let i = 0; i < scene.length; i += 4) {
+  scene[i] = 28;
+  scene[i + 1] = 32;
+  scene[i + 2] = 36;
+  scene[i + 3] = 255;
+}
+const sceneAngle = 8 * Math.PI / 180;
+const sceneCos = Math.cos(sceneAngle);
+const sceneSin = Math.sin(sceneAngle);
+function scenePoint(px, py) {
+  return [320 + px * sceneCos - py * sceneSin, 150 + px * sceneSin + py * sceneCos];
+}
+function sceneSet(x, y, r, g, b) {
+  const sx = Math.round(x);
+  const sy = Math.round(y);
+  if (sx < 0 || sy < 0 || sx >= sceneW || sy >= sceneH) return;
+  const i = (sy * sceneW + sx) * 4;
+  scene[i] = r;
+  scene[i + 1] = g;
+  scene[i + 2] = b;
+  scene[i + 3] = 255;
+}
+for (let py = -108; py <= 108; py += 1) {
+  for (let px = -150; px <= 150; px += 1) {
+    const point = scenePoint(px, py);
+    sceneSet(point[0], point[1], 246, 246, 242);
+  }
+}
+for (let thick = 0; thick < 4; thick += 1) {
+  for (let px = -146; px <= 146; px += 1) {
+    const point = scenePoint(px, -18 + thick);
+    sceneSet(point[0], point[1], 0, 0, 0);
+  }
+}
+for (let px = -140; px <= 140; px += 1) {
+  if (Math.floor((px + 140) / 7) % 2 === 0) {
+    const point = scenePoint(px, 22);
+    sceneSet(point[0], point[1], 0, 0, 0);
+  }
+}
+for (let start = -120; start < 100; start += 36) {
+  for (let px = start; px < start + 16; px += 1) {
+    const point = scenePoint(px, 58);
+    sceneSet(point[0], point[1], 0, 0, 0);
+  }
+}
+for (let px = -146; px <= 146; px += 1) {
+  const point = scenePoint(px, 96);
+  sceneSet(point[0], point[1], 0, 0, 0);
+}
+function sceneBox(px0, py0, px1, py1) {
+  const corners = [scenePoint(px0, py0), scenePoint(px1, py0), scenePoint(px0, py1), scenePoint(px1, py1)];
+  return {
+    x0: Math.min.apply(null, corners.map((point) => point[0])),
+    y0: Math.min.apply(null, corners.map((point) => point[1])),
+    x1: Math.max.apply(null, corners.map((point) => point[0])),
+    y1: Math.max.apply(null, corners.map((point) => point[1]))
+  };
+}
+function sceneWord(text, px0, py0, px1, py1) {
+  const box = sceneBox(px0, py0, px1, py1);
+  return { text: text, x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1 };
+}
+const sceneWords = [
+  sceneWord("Customer", -140, -62, -70, -48),
+  sceneWord("Details", -66, -62, -10, -48),
+  sceneWord("(555)", -140, -46, -90, -32),
+  sceneWord("010-0199", -86, -46, -10, -32),
+  sceneWord("Vehicle", 20, -62, 90, -48),
+  sceneWord("Details", 94, -62, 140, -48),
+  sceneWord("MILEAGE", 40, -46, 120, -32),
+  sceneWord("FT", 70, -78, 90, -66),
+  sceneWord("WALTON", 94, -78, 140, -66),
+  sceneWord("BEACH", 144, -78, 180, -66),
+  sceneWord("Description", -140, 8, -40, 22),
+  sceneWord("Article", -140, 28, -70, 42),
+  sceneWord("Number", -66, 28, -10, 42),
+  sceneWord("ALIGNMENTS", -140, 48, -40, 62),
+  sceneWord("charge", -130, 88, -70, 102)
+];
+const sceneRules = logic.privacyRulesFromPixels(scene, sceneW, sceneH);
+const sceneFit = logic.privacyFit(sceneW, sceneH, sceneWords, sceneRules, { width: 0.55, height: 0.28 });
+const scenePhone = sceneWords.find((word) => word.text === "010-0199");
+const sceneDescription = sceneWords.find((word) => word.text === "Description");
+const sceneJob = sceneWords.find((word) => word.text === "ALIGNMENTS");
+const sceneBottom = sceneFit.height * sceneH;
+assert.strictEqual(sceneFit.detected, "both");
+assert.ok(sceneBottom > scenePhone.y1);
+assert.ok(sceneBottom < sceneDescription.y0);
+assert.ok(sceneBottom < sceneJob.y0);
+const sceneFooter = sceneWords.find((word) => word.text === "charge");
+assert.ok(sceneBottom < sceneFooter.y0);
+assert.ok(sceneRules.some((rule) => rule.span >= 0.6 && rule.y < sceneDescription.y0 && rule.y1 > scenePhone.y1));
 assert.doesNotMatch(app, /Shrink privacy block/);
 assert.doesNotMatch(app, /Grow privacy block/);
 assert.match(app, /detectPrivacyFit/);
