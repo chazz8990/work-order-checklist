@@ -15,15 +15,17 @@ const cors = {
 const PROMPT = [
   "You read one page of a Firestone retail work order.",
   "The customer name, address, phone, email, shop address, VIN, license plate, and mileage are blacked out.",
-  "Never invent or return any of those. vehicle is only the year, make, model, and trim, such as 2009 Chevrolet Silverado 1500 LT.",
+  "Never invent or return any of those. vehicle is only the year, make, model, and trim, such as 2019 Kia Sportage EX.",
+  "The T# column, the tech number, and an ID such as 35TS, 75TS, 35TN, or 75 are not a filter. Ignore them. Read every labor line no matter which tech number is printed.",
   "There are two labor formats. Use the one printed on the page.",
-  "Format A: a labor article is 9 digits and starts with 0, but not 00. Hours are the first two digits divided by 10. 087022837 is 0.8. Set frh to that same number. An article starting with 00 is not labor.",
-  "Format B, WO REVISION: article numbers are 7 digits. Hours are printed in the FRH Hours column, after the ID such as 35TS and before Qty. Sum the FRH Hours on the labor lines under one bold section header. Example: 7024546 35TS 1.5 means article 7024546 and frh 1.5.",
-  "35TS is a labor line. 35TN is a part and has no hours. A line with no FRH Hours, including N/C, a discount, or a part, is not labor.",
-  "Never use the Qty column, the Part dollar column, or the Labor dollar column as hours. Never invent a fluid quantity.",
+  "Format A: a labor article is 9 digits whose first two digits are not 00. Hours are those two digits divided by 10. 037008190 is 0.3, 067015016 is 0.6, 127004578 is 1.2, 017046930 is 0.1, and 187042455 is 1.8. Set frh to that same number. An article starting with 00 is not labor.",
+  "Format B, WO REVISION: article numbers are 7 digits. Hours are printed in the FRH Hours column, after the ID such as 35TS or 75TS and before Qty. Sum the FRH Hours on the labor lines under one bold section header. Example: 7024546 35TS 1.5 means article 7024546 and frh 1.5. 75TS is labor the same way.",
+  "TS after a tech number marks a labor line. TN marks a part and has no hours. A line with no labor article and no FRH Hours, including N/C, a discount, a fee, or a part, is not labor.",
+  "Never use the Qty column, the Part dollar column, the Labor dollar column, or the tech number as hours. Never invent a fluid quantity.",
+  "Never add a job that is not printed. Do not add Courtesy check, CVI, or any other default job. If the page has no labor lines, return an empty jobs array.",
   "ORDER NOTES, suggested services, and codes are not jobs.",
-  "The job name comes from the bold section header. Use these names when they match: Diagnostic service (engine analysis) for computerized engine analysis, Courtesy check, Engine sensors for an oil-pressure sender or switch, Belts for a drive belt, Battery replacement, Dexos oil change for a premium or dexos oil change, Tire rotation w/ lifetime balance recheck, Alignment recheck, Alignment check, Alignment, Tire rotation, CVI, Car care package w/ rotate.",
-  "hours and frh must be the same number, taken only from the FRH Hours column or from the 9-digit article. If you cannot see that number, omit the job.",
+  "The job name comes from the bold section header or from the labor line. Keep a specific line name such as TPMS valve service kit labor, Tire installation, or Standard wheel alignment. Use these names when they match: Diagnostic service (engine analysis) for computerized engine analysis, Courtesy check, Engine sensors for an oil-pressure sender or switch, Belts for a drive belt, Battery replacement, Dexos oil change for a premium or dexos oil change, Tire rotation w/ lifetime balance recheck, Alignment recheck, Alignment check, Alignment, Tire rotation, CVI, Car care package w/ rotate.",
+  "hours and frh must be the same number, taken only from the 9-digit article prefix or from the FRH Hours column. If you cannot see that number, omit the job.",
   "pageInfo is the printed page number and page count. Use null when they are not visible.",
   'Return JSON only: {"vehicle":"","jobs":[{"name":"","hours":0,"frh":0,"article":""}],"pageInfo":{"page":null,"pages":null}}'
 ].join(" ");
@@ -74,6 +76,9 @@ function mapName(name: string): string {
   if (/\bDRIVE\s+BELT\b|\bBELTS\b/.test(upper)) return "Belts";
   if (/BATTERY\s+REPLACEMENT|(?:\bREMOVE\b|\bREPLACE\b)[\s\S]{0,40}\bBATTERY\b/.test(upper)) return "Battery replacement";
   if (!/NON[-\s]*DEXOS/.test(upper) && (/DEXOS/.test(upper) || /PREMIUM\s+OIL\s+CHANGE/.test(upper))) return "Dexos oil change";
+  if (/STANDARD\s+WHEEL\s+ALIGNMENT/.test(upper) && !/RECHECK|\bCHECK\b|\bCHK\b/.test(upper)) return "Standard wheel alignment";
+  if (/\bTIRE\s+INSTALLATION\b/.test(upper) && !/LOW\s*PROFILE/.test(upper)) return "Tire installation";
+  if (/\bTPMS\b/.test(upper) && /\bLABOR\b/.test(upper) && /VALVE|SERVICE\s+KIT/.test(upper)) return "TPMS valve service kit labor";
   if (/ALIGN/.test(upper) && /RECHECK/.test(upper)) return "Alignment recheck";
   if (/ALIGN/.test(upper) && /\b(?:CHECK|CHK)\b/.test(upper)) return "Alignment check";
   if (/ALIGN/.test(upper)) return "Alignment";
@@ -91,8 +96,9 @@ function jobHours(job: { hours?: unknown; frh?: unknown }, article: string): num
   const numeric = typeof rawHours === "number" ? rawHours : Number(String(rawHours == null ? "" : rawHours).replace(/[^0-9.]/g, ""));
   const rawFrh = job.frh;
   const frh = typeof rawFrh === "number" ? rawFrh : Number(String(rawFrh == null ? "" : rawFrh).replace(/[^0-9.]/g, ""));
-  if (/^0\d{8}$/.test(article) && !article.startsWith("00")) {
+  if (/^\d{9}$/.test(article) && !article.startsWith("00")) {
     const expected = Number(article.slice(0, 2)) / 10;
+    if (!(expected > 0)) return null;
     if (Number.isFinite(numeric) && numeric > 0 && Math.abs(numeric - expected) > 0.05) return null;
     return expected;
   }
