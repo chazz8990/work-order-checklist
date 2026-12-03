@@ -639,6 +639,14 @@
     return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   }
 
+  // Release numbers count merged updates on main, oldest first.
+  // The first shipped checklist is 1, shown as Version 0.01.
+  function releaseLabel(count) {
+    const n = Number(count);
+    if (!Number.isInteger(n) || n < 1) throw new Error("Bad release count");
+    return "Version " + (n / 100).toFixed(2);
+  }
+
   function inviteLink(code) {
     return SITE_URL + "?invite=" + code;
   }
@@ -2859,6 +2867,7 @@
     forgetInviteCode,
     createInviteCode,
     inviteLink,
+    releaseLabel,
     inviteScreen,
     parseWorkOrderText,
     parseFluidLine,
