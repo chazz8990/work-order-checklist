@@ -180,14 +180,14 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261203k/);
-assert.match(index, /logic\.js\?v=20261203k/);
-assert.match(index, /app\.js\?v=20261203k/);
-assert.match(index, /styles\.css\?v=20261203k/);
-assert.match(index, /sw-register\.js\?v=20261203k/);
+assert.match(index, /config\.js\?v=20261203l/);
+assert.match(index, /logic\.js\?v=20261203l/);
+assert.match(index, /app\.js\?v=20261203l/);
+assert.match(index, /styles\.css\?v=20261203l/);
+assert.match(index, /sw-register\.js\?v=20261203l/);
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
 const swRegister = fs.readFileSync(path.join(root, "sw-register.js"), "utf8");
-assert.match(sw, /work-order-20261203k/);
+assert.match(sw, /work-order-20261203l/);
 assert.match(sw, /skipWaiting/);
 assert.match(sw, /clients\.claim/);
 assert.match(swRegister, /controllerchange/);
@@ -774,11 +774,11 @@ assert.strictEqual(ruleOnly.detected, "rule");
 assert.ok(ruleOnly.width >= 0.55);
 const neither = logic.privacyFit(1000, 1000, [], [], { width: 0.55, height: 0.28 });
 assert.strictEqual(neither.detected, "fallback");
+assert.strictEqual(neither.uncertain, true);
 assert.strictEqual(neither.x, 0);
 assert.strictEqual(neither.y, 0);
-assert.ok(neither.width >= 0.6);
-assert.ok(neither.height >= 0.4);
-assert.ok(neither.height <= 0.46);
+assert.ok(neither.width <= 0.55);
+assert.ok(neither.height <= 0.22);
 const pixels = new Uint8ClampedArray(40 * 80 * 4);
 pixels.fill(245);
 for (let x = 0; x < 40; x += 1) {
@@ -912,6 +912,49 @@ assert.ok(Math.abs(halfFit.x - insetFit.x) < 0.03);
 assert.ok(Math.abs(halfFit.y - insetFit.y) < 0.03);
 assert.ok(Math.abs(halfFit.width - insetFit.width) < 0.03);
 assert.ok(Math.abs(halfFit.height - insetFit.height) < 0.03);
+function tiltWord(word, degrees) {
+  const shift = word.x0 * Math.tan(degrees * Math.PI / 180);
+  return { text: word.text, x0: word.x0, y0: word.y0 + shift, x1: word.x1, y1: word.y1 + shift };
+}
+const portraitWords = [
+  { text: "FT", x0: 1500, y0: 180, x1: 1560, y1: 220 },
+  { text: "WALTON", x0: 1580, y0: 180, x1: 1780, y1: 220 },
+  { text: "BEACH", x0: 1800, y0: 180, x1: 1980, y1: 220 },
+  { text: "Customer", x0: 180, y0: 420, x1: 420, y1: 470 },
+  { text: "(555)", x0: 180, y0: 700, x1: 280, y1: 750 },
+  { text: "010-0199", x0: 300, y0: 700, x1: 560, y1: 750 },
+  { text: "Vehicle", x0: 1600, y0: 520, x1: 1860, y1: 570 },
+  { text: "Details", x0: 1880, y0: 520, x1: 2140, y1: 570 },
+  { text: "Description", x0: 180, y0: 980, x1: 520, y1: 1040 },
+  { text: "Article", x0: 180, y0: 1060, x1: 400, y1: 1110 },
+  { text: "ALIGNMENTS", x0: 180, y0: 1180, x1: 520, y1: 1240 },
+  { text: "087022837", x0: 560, y0: 1180, x1: 860, y1: 1240 },
+  { text: "charge", x0: 180, y0: 1500, x1: 360, y1: 1540 },
+  { text: "represents", x0: 380, y0: 1500, x1: 640, y1: 1540 }
+].map((word) => tiltWord(word, 4));
+const portraitRules = [
+  { y: 940, y1: 956, x0: 120, x1: 2700, span: 0.86 },
+  { y: 1480, y1: 1492, x0: 120, x1: 2700, span: 0.86 }
+].map((rule) => ({ y: rule.y + 80, y1: rule.y1 + 80, x0: rule.x0, x1: rule.x1, span: rule.span }));
+const portraitFit = logic.privacyFit(3000, 4000, portraitWords, portraitRules, { width: 0.62, height: 0.4 });
+const portraitBottom = (portraitFit.y + portraitFit.height) * 4000;
+const portraitHeader = portraitWords.find((word) => word.text === "Description");
+const portraitJob = portraitWords.find((word) => word.text === "ALIGNMENTS");
+assert.ok(portraitBottom < portraitHeader.y0);
+assert.ok(portraitBottom < portraitJob.y0);
+assert.ok(portraitBottom > portraitWords.find((word) => word.text === "010-0199").y1);
+const missedHeader = portraitWords.filter((word) => word.text !== "Description" && word.text !== "Article");
+const missedFit = logic.privacyFit(3000, 4000, missedHeader, portraitRules, { width: 0.62, height: 0.4 });
+assert.strictEqual(missedFit.uncertain, true);
+assert.ok((missedFit.y + missedFit.height) * 4000 < portraitJob.y0);
+const fallbackCapped = logic.privacyFit(3000, 4000, portraitWords, [], { width: 0.62, height: 0.4 });
+assert.ok((fallbackCapped.y + fallbackCapped.height) * 4000 < portraitHeader.y0);
+assert.ok((fallbackCapped.y + fallbackCapped.height) * 4000 < portraitJob.y0);
+const headerOnly = portraitWords.filter((word) => word.text === "Description" || word.text === "Article" || word.text === "ALIGNMENTS");
+const headerFallback = logic.privacyFit(3000, 4000, headerOnly, [], { width: 0.62, height: 0.4 });
+assert.strictEqual(headerFallback.detected, "fallback");
+assert.ok((headerFallback.y + headerFallback.height) * 4000 < portraitHeader.y0);
+assert.ok(headerFallback.width <= 0.62);
 assert.doesNotMatch(app, /Shrink privacy block/);
 assert.doesNotMatch(app, /Grow privacy block/);
 assert.match(app, /detectPrivacyFit/);
@@ -919,6 +962,8 @@ assert.match(app, /privacyRulesFromCanvas/);
 assert.match(app, /Drag the corner to resize it/);
 assert.match(app, /requestAnimationFrame\(paint\)/);
 assert.match(app, /scale\(" \+ scaleX \+ ", " \+ scaleY \+ "\)/);
+assert.match(app, /Check the privacy box/);
+assert.match(app, /privacyLive && privacyLive\.uncertain/);
 assert.match(app, /naturalWidth/);
 assert.match(app, /naturalHeight/);
 assert.match(app, /image\.style\.width = cssW \+ "px"/);
