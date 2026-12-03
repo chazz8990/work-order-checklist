@@ -180,19 +180,28 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261203d/);
-assert.match(index, /logic\.js\?v=20261203d/);
-assert.match(index, /app\.js\?v=20261203d/);
-assert.match(index, /styles\.css\?v=20261203d/);
-assert.match(index, /sw-register\.js\?v=20261203d/);
+assert.match(index, /config\.js\?v=20261203e/);
+assert.match(index, /logic\.js\?v=20261203e/);
+assert.match(index, /app\.js\?v=20261203e/);
+assert.match(index, /styles\.css\?v=20261203e/);
+assert.match(index, /sw-register\.js\?v=20261203e/);
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
 const swRegister = fs.readFileSync(path.join(root, "sw-register.js"), "utf8");
-assert.match(sw, /work-order-20261203d/);
+assert.match(sw, /work-order-20261203e/);
 assert.match(sw, /skipWaiting/);
 assert.match(sw, /clients\.claim/);
 assert.match(swRegister, /controllerchange/);
 assert.match(swRegister, /location\.reload/);
-assert.match(app, /v=20261203d/);
+const { execSync } = require("child_process");
+const releaseSubjects = execSync("git log --first-parent --pretty=%s", { encoding: "utf8" }).trim().split("\n");
+const markedReleases = releaseSubjects.filter((subject) => /\(#\d+\)\s*$/.test(subject)).length;
+const headIsMarked = /\(#\d+\)\s*$/.test(releaseSubjects[0] || "");
+const releaseCount = headIsMarked ? markedReleases : markedReleases + 1;
+const versionFile = Number(fs.readFileSync(path.join(root, "VERSION"), "utf8").trim());
+assert.strictEqual(versionFile, releaseCount);
+assert.strictEqual(logic.releaseLabel(1), "Version 0.01");
+assert.strictEqual(logic.releaseLabel(versionFile), "Version " + (versionFile / 100).toFixed(2));
+assert.match(app, new RegExp("Logic\\.releaseLabel\\(" + versionFile + "\\)"));
 assert.match(app, /function goHome\(\)/);
 assert.match(app, /function askUncheck\(name\)/);
 assert.match(app, /text: "Uncheck"/);
@@ -745,6 +754,17 @@ const fitted = logic.privacyFit(1000, 1000, fitWords, fitRules, { width: 0.55, h
 assert.strictEqual(fitted.detected, "both");
 assert.ok(fitted.width > 0.5 && fitted.width < 0.6);
 assert.ok(fitted.height > 0.33 && fitted.height < 0.38);
+const phoneAboveRule = fitWords.concat([
+  { text: "(555)", x0: 36, y0: 300, x1: 100, y1: 328 },
+  { text: "010-0199", x0: 108, y0: 300, x1: 230, y1: 334 }
+]);
+const phoneFit = logic.privacyFit(1000, 1000, phoneAboveRule, [{ y: 336, y1: 346, span: 0.94 }], { width: 0.55, height: 0.28 });
+assert.strictEqual(phoneFit.detected, "both");
+assert.ok(phoneFit.height * 1000 >= 346 + 8);
+assert.ok(phoneFit.height * 1000 > 334);
+const phoneOnly = logic.privacyFit(1000, 1000, phoneAboveRule, [], { width: 0.55, height: 0.28 });
+assert.strictEqual(phoneOnly.detected, "beach");
+assert.ok(phoneOnly.height * 1000 >= 334 + 20);
 const ruleOnly = logic.privacyFit(1000, 1000, [{ text: "Description", x0: 40, y0: 360, x1: 180, y1: 384 }], fitRules, { width: 0.5, height: 0.28 });
 assert.strictEqual(ruleOnly.detected, "rule");
 assert.ok(ruleOnly.width >= 0.55);
@@ -758,7 +778,7 @@ for (let x = 0; x < 40; x += 1) {
   pixels[i] = 0; pixels[i + 1] = 0; pixels[i + 2] = 0; pixels[i + 3] = 255;
 }
 const scanned = logic.privacyRulesFromPixels(pixels, 40, 80);
-assert.ok(scanned.some((rule) => rule.y >= 48 && rule.y <= 52 && rule.span >= 0.9));
+assert.ok(scanned.some((rule) => rule.y <= 50 && rule.y1 >= 50 && rule.span >= 0.9));
 assert.doesNotMatch(app, /Shrink privacy block/);
 assert.doesNotMatch(app, /Grow privacy block/);
 assert.match(app, /detectPrivacyFit/);

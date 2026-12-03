@@ -639,6 +639,14 @@
     return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   }
 
+  // Release numbers count merged updates on main, oldest first.
+  // The first shipped checklist is 1, shown as Version 0.01.
+  function releaseLabel(count) {
+    const n = Number(count);
+    if (!Number.isInteger(n) || n < 1) throw new Error("Bad release count");
+    return "Version " + (n / 100).toFixed(2);
+  }
+
   function inviteLink(code) {
     return SITE_URL + "?invite=" + code;
   }
@@ -2573,14 +2581,16 @@
     const description = privacyDescription(lines, h);
     const rule = privacyRule(rules, h, description);
     const padX = w * 0.012;
-    const padY = h * 0.01;
+    const rulePad = Math.max(12, Math.round(h * 0.012));
+    const textPad = Math.max(20, Math.round(h * 0.02));
     let right = null;
     let bottom = null;
     let detected = "none";
+    const ruleEdge = rule ? (rule.y1 != null ? Number(rule.y1) : Number(rule.y)) : 0;
     if (beach && rule) {
       detected = "both";
       right = beach.x0 + padX;
-      bottom = rule.y + padY;
+      bottom = ruleEdge + rulePad;
     } else if (beach) {
       detected = "beach";
       right = beach.x0 + padX;
@@ -2588,11 +2598,19 @@
     } else if (rule) {
       detected = "rule";
       right = Math.max(saved.width, 0.55) * w;
-      bottom = rule.y + padY;
+      bottom = ruleEdge + rulePad;
     } else {
       return { width: saved.width, height: saved.height, detected: "none" };
     }
-    const fractions = privacyFractions({ width: right / w, height: bottom / h });
+    const yLimit = description ? description.y0 : (rule ? ruleEdge + h * 0.02 : h * 0.55);
+    const customerBottom = privacyCustomerBottom(lines, beach ? beach.x0 : right, yLimit);
+    if (customerBottom) {
+      bottom = Math.max(bottom, customerBottom + (rule ? rulePad : textPad));
+    }
+    let fractions = privacyFractions({ width: right / w, height: bottom / h });
+    while (fractions.height * h < bottom - 0.5 && fractions.height < 0.46) {
+      fractions = privacyFractions({ width: fractions.width, height: fractions.height + 0.01 });
+    }
     return { width: fractions.width, height: fractions.height, detected: detected };
   }
 
@@ -2638,9 +2656,26 @@
       groups.push({ y: hit.y, y1: hit.y, span: hit.span });
     });
     return groups.map((group) => ({
-      y: Math.round((group.y + group.y1) / 2),
+      y: group.y,
+      y1: group.y1,
       span: group.span
     }));
+  }
+
+  function privacyCustomerBottom(lines, rightLimit, yLimit) {
+    let bottom = 0;
+    lines.forEach((line) => {
+      const digits = line.words.map((word) => word.text).join(" ").replace(/\D/g, "");
+      const phone = digits.length >= 10 && digits.length <= 11;
+      line.words.forEach((word) => {
+        if (privacyWordClose(word.text, "DESCRIPTION") || privacyWordClose(word.text, "ARTICLE")) return;
+        if (rightLimit && word.x0 >= rightLimit - 4) return;
+        if (yLimit && word.y0 >= yLimit) return;
+        if (word.y1 > bottom) bottom = word.y1;
+        if (phone && word.y1 > bottom) bottom = word.y1;
+      });
+    });
+    return bottom;
   }
 
   function privacyBlock(width, height, saved) {
@@ -2859,6 +2894,7 @@
     forgetInviteCode,
     createInviteCode,
     inviteLink,
+    releaseLabel,
     inviteScreen,
     parseWorkOrderText,
     parseFluidLine,
