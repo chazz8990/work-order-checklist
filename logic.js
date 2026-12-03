@@ -2568,15 +2568,21 @@
     return bottom;
   }
 
-  function privacyRule(rules, height, headerTop, detailsBottom) {
+  function privacyRule(rules, height, headerTop, detailsBottom, ticket) {
     const cap = headerTop == null ? height * 0.55 : headerTop;
+    const minSpan = ticket ? 0.18 : 0.55;
     let candidates = (rules || []).filter((rule) => {
       const span = Number(rule && rule.span);
       const y = Number(rule && rule.y);
       const y1 = rule && rule.y1 != null ? Number(rule.y1) : y;
-      if (!(span >= 0.6) || !Number.isFinite(y)) return false;
+      if (!(span >= minSpan) || !Number.isFinite(y)) return false;
       if (y >= cap) return false;
-      if (y < height * 0.04) return false;
+      if (!ticket && y < height * 0.04) return false;
+      if (ticket && rule.x0 != null && rule.x1 != null) {
+        const overlap = Math.min(Number(rule.x1), ticket.x1) - Math.max(Number(rule.x0), ticket.x0);
+        const need = Math.max(8, (ticket.x1 - ticket.x0) * 0.55);
+        if (overlap < need && span < 0.55) return false;
+      }
       return true;
     });
     if (detailsBottom) {
@@ -2603,7 +2609,12 @@
     const beach = privacyBeach(lines);
     const headerTop = privacyHeaderTop(lines, h);
     const detailsBottom = privacyDetailsBottom(lines, h, headerTop);
-    const rule = privacyRule(rules, h, headerTop, detailsBottom);
+    const corner = privacyCorner(lines, beach, headerTop);
+    const ticket = beach ? {
+      x0: corner.left,
+      x1: Math.max(beach.x0 + w * 0.08, corner.left + 8)
+    } : null;
+    const rule = privacyRule(rules, h, headerTop, detailsBottom, ticket);
     const padX = w * 0.012;
     const rulePad = Math.max(12, Math.round(h * 0.012));
     const textPad = Math.max(20, Math.round(h * 0.02));
@@ -2625,7 +2636,11 @@
       right = Math.max(saved.width, 0.55) * w;
       bottom = ruleEdge + rulePad;
     } else {
-      return { width: saved.width, height: saved.height, detected: "none" };
+      const fractions = privacyFractions({
+        width: Math.max(saved.width, 0.62),
+        height: Math.max(saved.height, 0.4)
+      });
+      return { x: 0, y: 0, width: fractions.width, height: fractions.height, detected: "fallback" };
     }
     const yLimit = headerTop != null ? headerTop : (rule ? Number(rule.y) : h * 0.45);
     const customerBottom = privacyCustomerBottom(lines, beach ? beach.x0 : right, yLimit);
@@ -2645,7 +2660,34 @@
         height: Math.floor(((headerTop - 1) / h) * 100) / 100
       };
     }
-    return { width: fractions.width, height: fractions.height, detected: detected };
+    let originX = Math.max(0, corner.left - w * 0.015);
+    let originY = Math.max(0, corner.top - h * 0.02);
+    const inset = originX > w * 0.12 || originY > h * 0.12;
+    if (!inset) return { x: 0, y: 0, width: fractions.width, height: fractions.height, detected: detected };
+    const boxBottom = Math.min(bottom, headerTop != null ? headerTop - capMargin : bottom);
+    const boxRight = right;
+    return {
+      x: Math.round((originX / w) * 1000) / 1000,
+      y: Math.round((originY / h) * 1000) / 1000,
+      width: Math.max(0.04, Math.round(((boxRight - originX) / w) * 1000) / 1000),
+      height: Math.max(0.04, Math.round(((boxBottom - originY) / h) * 1000) / 1000),
+      detected: detected
+    };
+  }
+
+  function privacyCorner(lines, beach, limitY) {
+    let left = null;
+    let top = null;
+    lines.forEach((line) => {
+      line.words.forEach((word) => {
+        if (privacyWordClose(word.text, "DESCRIPTION") || privacyWordClose(word.text, "ARTICLE")) return;
+        if (beach && word.x0 >= beach.x0 - 4) return;
+        if (limitY && word.y0 >= limitY) return;
+        if (left == null || word.x0 < left) left = word.x0;
+        if (top == null || word.y0 < top) top = word.y0;
+      });
+    });
+    return { left: left || 0, top: top || 0 };
   }
 
   function privacyRulesFromPixels(pixels, width, height) {
@@ -2702,6 +2744,9 @@
         let longest = 0;
         let gap = 0;
         let seen = 0;
+        let runStart = pageLeft;
+        let bestX0 = pageLeft;
+        let bestX1 = pageLeft;
         for (let x = pageLeft; x <= pageRight; x += 1) {
           const sy = Math.round(y + (x - pageLeft) * slope);
           seen += 1;
@@ -2710,13 +2755,18 @@
             if (gap > gapAllow) run = 0;
             continue;
           }
+          if (run === 0) runStart = x;
           run += 1;
-          if (run > longest) longest = run;
+          if (run > longest) {
+            longest = run;
+            bestX0 = runStart;
+            bestX1 = x;
+          }
           gap = 0;
         }
         if (seen < pageWidth * 0.75) continue;
         const span = longest / pageWidth;
-        if (span < 0.6) continue;
+        if (span < 0.2) continue;
         const sideDark = (delta) => {
           let dark = 0;
           let count = 0;
@@ -2731,28 +2781,41 @@
         if (sideDark(offset) > 0.4 || sideDark(-offset) > 0.4) continue;
         const y0 = Math.min(y, y + slope * (pageRight - pageLeft));
         const y1 = Math.max(y, y + slope * (pageRight - pageLeft)) + 1;
-        hits.push({ y: y0, y1: y1, span: Math.round(span * 100) / 100 });
+        hits.push({
+          y: y0,
+          y1: y1,
+          span: Math.round(span * 100) / 100,
+          x0: bestX0,
+          x1: bestX1
+        });
       }
     }
     const scaleY = srcH / sampleH;
+    const scaleX = srcW / sampleW;
     hits.sort((a, b) => a.y - b.y);
     const groups = [];
     const join = Math.max(2, srcH * 0.015);
     hits.forEach((hit) => {
       const y = hit.y * scaleY;
       const y1 = hit.y1 * scaleY;
+      const x0 = hit.x0 * scaleX;
+      const x1 = hit.x1 * scaleX;
       const prev = groups[groups.length - 1];
-      if (prev && y - prev.y1 <= join) {
+      if (prev && y - prev.y1 <= join && Math.min(prev.x1, x1) - Math.max(prev.x0, x0) > 0) {
         prev.y1 = Math.max(prev.y1, y1);
         prev.y = Math.min(prev.y, y);
+        prev.x0 = Math.min(prev.x0, x0);
+        prev.x1 = Math.max(prev.x1, x1);
         prev.span = Math.max(prev.span, hit.span);
         return;
       }
-      groups.push({ y: y, y1: y1, span: hit.span });
+      groups.push({ y: y, y1: y1, x0: x0, x1: x1, span: hit.span });
     });
     return groups.map((group) => ({
       y: Math.round(group.y),
       y1: Math.round(group.y1),
+      x0: Math.round(group.x0),
+      x1: Math.round(group.x1),
       span: group.span
     }));
   }
@@ -2773,17 +2836,39 @@
     return bottom;
   }
 
+  function privacyPlace(saved) {
+    const source = saved && typeof saved === "object" ? saved : {};
+    const x = Number(source.x) || 0;
+    const y = Number(source.y) || 0;
+    const fractionX = x > 0.02 && x < 1;
+    const fractionY = y > 0.02 && y < 1;
+    if (fractionX || fractionY) {
+      const left = fractionX ? Math.min(0.92, x) : 0;
+      const top = fractionY ? Math.min(0.92, y) : 0;
+      return {
+        x: Math.round(left * 1000) / 1000,
+        y: Math.round(top * 1000) / 1000,
+        width: Math.min(1 - left, Math.max(0.04, Number(source.width) || 0.2)),
+        height: Math.min(1 - top, Math.max(0.04, Number(source.height) || 0.12))
+      };
+    }
+    const fractions = privacyFractions(source);
+    return { x: 0, y: 0, width: fractions.width, height: fractions.height };
+  }
+
   function privacyBlock(width, height, saved) {
-    const fractions = privacyFractions(saved);
+    const place = privacyPlace(saved);
     const w = Math.max(1, Math.round(Number(width) || 1));
     const h = Math.max(1, Math.round(Number(height) || 1));
     return {
-      x: 0,
-      y: 0,
-      w: Math.max(1, Math.round(w * fractions.width)),
-      h: Math.max(1, Math.round(h * fractions.height)),
-      width: fractions.width,
-      height: fractions.height
+      x: Math.max(0, Math.round(w * place.x)),
+      y: Math.max(0, Math.round(h * place.y)),
+      w: Math.max(1, Math.round(w * place.width)),
+      h: Math.max(1, Math.round(h * place.height)),
+      width: place.width,
+      height: place.height,
+      placeX: place.x,
+      placeY: place.y
     };
   }
 
@@ -3030,6 +3115,7 @@
     redactionBoxes,
     visionToParsed,
     privacyFractions,
+    privacyPlace,
     privacyStep,
     privacyFit,
     privacyRulesFromPixels,
