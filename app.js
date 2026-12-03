@@ -909,6 +909,7 @@
       }));
       menuItems.push(account);
     }
+    menuItems.push(el("p", { class: "menu-version", text: "v=20261203d" }));
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
       el("a", { class: "brand", href: "#", "aria-label": "Flagged time" }, [
@@ -3606,6 +3607,67 @@
     });
   }
 
+  function wordsFromRecognition(data) {
+    const words = [];
+    ((data && data.blocks) || []).forEach((block) => {
+      ((block && block.paragraphs) || []).forEach((paragraph) => {
+        ((paragraph && paragraph.lines) || []).forEach((line) => {
+          ((line && line.words) || []).forEach((word) => {
+            const box = word && (word.bbox || word);
+            words.push({
+              text: word.text,
+              x0: box.x0,
+              y0: box.y0,
+              x1: box.x1,
+              y1: box.y1
+            });
+          });
+        });
+      });
+    });
+    return words;
+  }
+
+  function privacyRulesFromCanvas(canvas) {
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return [];
+    const height = Math.max(1, Math.round(canvas.height * 0.58));
+    const image = context.getImageData(0, 0, canvas.width, height);
+    return Logic.privacyRulesFromPixels(image.data, canvas.width, height);
+  }
+
+  async function detectPrivacyFit(source) {
+    const rules = privacyRulesFromCanvas(source);
+    let words = [];
+    try {
+      const mod = await import(TESSERACT_CDN);
+      const Tesseract = (mod && typeof mod.createWorker === "function") ? mod : mod.default;
+      if (!Tesseract || typeof Tesseract.createWorker !== "function") {
+        return Logic.privacyFit(source.width, source.height, [], rules, loadPrivacyFractions());
+      }
+      const worker = await Tesseract.createWorker("eng", 1, {
+        workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/worker.min.js",
+        corePath: "https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0"
+      });
+      try {
+        const top = Math.max(1, Math.round(source.height * 0.58));
+        const crop = document.createElement("canvas");
+        crop.width = source.width;
+        crop.height = top;
+        const cropContext = crop.getContext("2d", { alpha: false });
+        if (cropContext) cropContext.drawImage(source, 0, 0, source.width, top, 0, 0, source.width, top);
+        const result = await worker.recognize(crop, {}, { blocks: true });
+        words = wordsFromRecognition(result && result.data);
+        crop.width = 0;
+      } finally {
+        await worker.terminate();
+      }
+    } catch (error) {
+      words = [];
+    }
+    return Logic.privacyFit(source.width, source.height, words, rules, loadPrivacyFractions());
+  }
+
   function privacyPreview(urls) {
     const wrap = el("div", { class: "privacy-previews" });
     const fractions = loadPrivacyFractions();
@@ -3637,6 +3699,8 @@
         const originY = event.clientY;
         let latest = start;
         let frameId = 0;
+        box.style.transformOrigin = "0 0";
+        box.style.willChange = "transform";
         function fractionsFrom(ev) {
           return Logic.privacyFractions({
             width: start.width + (ev.clientX - originX) / Math.max(1, bounds.width),
@@ -3645,8 +3709,9 @@
         }
         function paint() {
           frameId = 0;
-          box.style.width = (latest.width * 100) + "%";
-          box.style.height = (latest.height * 100) + "%";
+          const scaleX = latest.width / start.width;
+          const scaleY = latest.height / start.height;
+          box.style.transform = "scale(" + scaleX + ", " + scaleY + ")";
         }
         function move(ev) {
           latest = fractionsFrom(ev);
@@ -3660,7 +3725,10 @@
           if (frameId) cancelAnimationFrame(frameId);
           try { handle.releasePointerCapture(ev.pointerId); } catch (error) { /* already released */ }
           latest = savePrivacyFractions(fractionsFrom(ev));
-          paint();
+          box.style.transform = "none";
+          box.style.willChange = "auto";
+          box.style.width = (latest.width * 100) + "%";
+          box.style.height = (latest.height * 100) + "%";
         }
         handle.addEventListener("pointermove", move, { passive: true });
         handle.addEventListener("pointerup", up, { passive: true });
@@ -4714,13 +4782,26 @@
     }
     releasePrivacySources();
     privacySources = [source];
+    setStatus("Fitting the privacy box…");
+    try {
+      const fit = await detectPrivacyFit(source);
+      if (fit && fit.detected && fit.detected !== "none") savePrivacyFractions(fit);
+    } catch (error) {
+      /* the remembered size still covers the corner */
+    }
     const previewUrl = await new Promise((resolve) => {
-      const copy = cloneCanvas(source);
+      const maxEdge = 720;
+      const scale = Math.min(1, maxEdge / Math.max(source.width, source.height));
+      const copy = document.createElement("canvas");
+      copy.width = Math.max(1, Math.round(source.width * scale));
+      copy.height = Math.max(1, Math.round(source.height * scale));
+      const context = copy.getContext("2d", { alpha: false });
+      if (context) context.drawImage(source, 0, 0, copy.width, copy.height);
       copy.toBlob((blob) => {
         copy.width = 0;
         copy.height = 0;
         resolve(blob ? URL.createObjectURL(blob) : "");
-      }, "image/jpeg", 0.85);
+      }, "image/jpeg", 0.72);
     });
     if (!previewUrl) {
       source.width = 0;

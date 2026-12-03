@@ -2454,8 +2454,8 @@
   function privacyFractions(saved) {
     const source = saved && typeof saved === "object" ? saved : {};
     return {
-      width: privacyClamp(source.width, 0.55, 0.45, 0.62),
-      height: privacyClamp(source.height, 0.28, 0.18, 0.34)
+      width: privacyClamp(source.width, 0.55, 0.45, 0.66),
+      height: privacyClamp(source.height, 0.28, 0.22, 0.46)
     };
   }
 
@@ -2466,6 +2466,181 @@
       width: current.width + sign * 0.02,
       height: current.height + sign * 0.02
     });
+  }
+
+  function privacyWordKey(text) {
+    return String(text || "").toUpperCase().replace(/[^A-Z]/g, "");
+  }
+
+  function privacyWordClose(text, target) {
+    const word = privacyWordKey(text);
+    if (!word || !target) return false;
+    if (word === target || word.indexOf(target) >= 0) return true;
+    if (Math.abs(word.length - target.length) > 1) return false;
+    return editDistance(word.toLowerCase(), target.toLowerCase()) <= 1;
+  }
+
+  function privacyLines(words) {
+    const items = (words || []).map((word) => ({
+      text: word && word.text,
+      x0: Number(word && word.x0) || 0,
+      y0: Number(word && word.y0) || 0,
+      x1: Number(word && word.x1) || 0,
+      y1: Number(word && word.y1) || 0
+    })).filter((word) => word.text && word.y1 > word.y0);
+    items.sort((a, b) => ((a.y0 + a.y1) / 2) - ((b.y0 + b.y1) / 2) || a.x0 - b.x0);
+    const lines = [];
+    items.forEach((word) => {
+      const mid = (word.y0 + word.y1) / 2;
+      const heightWord = Math.max(8, word.y1 - word.y0);
+      const line = lines.length ? lines[lines.length - 1] : null;
+      const lineMid = line ? (line.y0 + line.y1) / 2 : 0;
+      if (!line || Math.abs(lineMid - mid) > Math.max(heightWord, line.y1 - line.y0) * 0.75) {
+        lines.push({ y0: word.y0, y1: word.y1, words: [word] });
+        return;
+      }
+      line.words.push(word);
+      line.y0 = Math.min(line.y0, word.y0);
+      line.y1 = Math.max(line.y1, word.y1);
+    });
+    lines.forEach((line) => line.words.sort((a, b) => a.x0 - b.x0));
+    return lines;
+  }
+
+  function privacyBeach(lines) {
+    const items = [];
+    lines.forEach((line) => line.words.forEach((word) => items.push(word)));
+    let beach = null;
+    items.forEach((word) => {
+      if (!privacyWordClose(word.text, "WALTON")) return;
+      const mid = (word.y0 + word.y1) / 2;
+      const beachWord = items.find((other) => {
+        if (!privacyWordClose(other.text, "BEACH")) return false;
+        const otherMid = (other.y0 + other.y1) / 2;
+        return other.x0 >= word.x0 - 12 && other.x0 < word.x1 + 340 && Math.abs(otherMid - mid) < Math.max(36, (word.y1 - word.y0) * 2);
+      });
+      if (!beachWord) return;
+      const ft = items.find((other) => {
+        if (!privacyWordClose(other.text, "FT")) return false;
+        const otherMid = (other.y0 + other.y1) / 2;
+        return other.x1 <= word.x0 + 12 && word.x0 - other.x0 < 90 && Math.abs(otherMid - mid) < 40;
+      });
+      const startX = ft ? ft.x0 : word.x0;
+      if (!beach || startX > beach.x0) beach = { x0: startX, y0: Math.min(word.y0, beachWord.y0), y1: Math.max(word.y1, beachWord.y1) };
+    });
+    return beach;
+  }
+
+  function privacyDescription(lines, height) {
+    let found = null;
+    lines.forEach((line) => {
+      line.words.forEach((word) => {
+        if (!privacyWordClose(word.text, "DESCRIPTION")) return;
+        if (word.y0 > height * 0.62) return;
+        if (!found || word.y0 < found.y0) found = word;
+      });
+    });
+    return found;
+  }
+
+  function privacyRule(rules, height, description) {
+    const candidates = (rules || []).filter((rule) => {
+      const span = Number(rule && rule.span);
+      const y = Number(rule && rule.y);
+      return span >= 0.55 && y > height * 0.08 && y < height * 0.55;
+    });
+    if (!candidates.length) return null;
+    if (description) {
+      const above = candidates.filter((rule) => {
+        return rule.y < description.y1 + height * 0.035 && rule.y > description.y0 - height * 0.18;
+      });
+      above.sort((a, b) => {
+        const target = description.y0 - height * 0.012;
+        return Math.abs(a.y - target) - Math.abs(b.y - target);
+      });
+      return above[0] || null;
+    }
+    candidates.sort((a, b) => b.y - a.y);
+    return candidates[0];
+  }
+
+  function privacyFit(width, height, words, rules, remembered) {
+    const w = Math.max(1, Number(width) || 1);
+    const h = Math.max(1, Number(height) || 1);
+    const saved = privacyFractions(remembered);
+    const lines = privacyLines(words);
+    const beach = privacyBeach(lines);
+    const description = privacyDescription(lines, h);
+    const rule = privacyRule(rules, h, description);
+    const padX = w * 0.012;
+    const padY = h * 0.01;
+    let right = null;
+    let bottom = null;
+    let detected = "none";
+    if (beach && rule) {
+      detected = "both";
+      right = beach.x0 + padX;
+      bottom = rule.y + padY;
+    } else if (beach) {
+      detected = "beach";
+      right = beach.x0 + padX;
+      bottom = Math.max(beach.y1 + h * 0.2, saved.height * h);
+    } else if (rule) {
+      detected = "rule";
+      right = Math.max(saved.width, 0.55) * w;
+      bottom = rule.y + padY;
+    } else {
+      return { width: saved.width, height: saved.height, detected: "none" };
+    }
+    const fractions = privacyFractions({ width: right / w, height: bottom / h });
+    return { width: fractions.width, height: fractions.height, detected: detected };
+  }
+
+  function privacyRulesFromPixels(pixels, width, height) {
+    const srcW = width | 0;
+    const srcH = height | 0;
+    if (!srcW || !srcH || !pixels || !pixels.length) return [];
+    const sampleW = Math.min(srcW, 280);
+    const sampleH = Math.max(1, Math.round(srcH * sampleW / srcW));
+    const dark = new Uint8Array(sampleW * sampleH);
+    for (let y = 0; y < sampleH; y += 1) {
+      const sy = Math.min(srcH - 1, Math.round(y * srcH / sampleH));
+      for (let x = 0; x < sampleW; x += 1) {
+        const sx = Math.min(srcW - 1, Math.round(x * srcW / sampleW));
+        const i = (sy * srcW + sx) * 4;
+        const tone = pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
+        dark[y * sampleW + x] = tone < 155 ? 1 : 0;
+      }
+    }
+    const band = Math.max(2, Math.round(sampleW * 0.11));
+    const hits = [];
+    for (let y = band; y < sampleH - band; y += 1) {
+      let count = 0;
+      for (let x = 0; x < sampleW; x += 1) {
+        for (let dy = -band; dy <= band; dy += 2) {
+          if (dark[(y + dy) * sampleW + x]) {
+            count += 1;
+            break;
+          }
+        }
+      }
+      const span = count / sampleW;
+      if (span >= 0.58) hits.push({ y: Math.round(y * srcH / sampleH), span: Math.round(span * 100) / 100 });
+    }
+    const groups = [];
+    hits.forEach((hit) => {
+      const prev = groups[groups.length - 1];
+      if (prev && hit.y - prev.y1 <= Math.round(band * srcH / sampleH)) {
+        prev.y1 = hit.y;
+        prev.span = Math.max(prev.span, hit.span);
+        return;
+      }
+      groups.push({ y: hit.y, y1: hit.y, span: hit.span });
+    });
+    return groups.map((group) => ({
+      y: Math.round((group.y + group.y1) / 2),
+      span: group.span
+    }));
   }
 
   function privacyBlock(width, height, saved) {
@@ -2725,6 +2900,8 @@
     visionToParsed,
     privacyFractions,
     privacyStep,
+    privacyFit,
+    privacyRulesFromPixels,
     privacyBlock
   };
 });

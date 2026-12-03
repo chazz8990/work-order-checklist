@@ -180,10 +180,19 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261203c/);
-assert.match(index, /logic\.js\?v=20261203c/);
-assert.match(index, /app\.js\?v=20261203c/);
-assert.match(index, /styles\.css\?v=20261203c/);
+assert.match(index, /config\.js\?v=20261203d/);
+assert.match(index, /logic\.js\?v=20261203d/);
+assert.match(index, /app\.js\?v=20261203d/);
+assert.match(index, /styles\.css\?v=20261203d/);
+assert.match(index, /sw-register\.js\?v=20261203d/);
+const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
+const swRegister = fs.readFileSync(path.join(root, "sw-register.js"), "utf8");
+assert.match(sw, /work-order-20261203d/);
+assert.match(sw, /skipWaiting/);
+assert.match(sw, /clients\.claim/);
+assert.match(swRegister, /controllerchange/);
+assert.match(swRegister, /location\.reload/);
+assert.match(app, /v=20261203d/);
 assert.match(app, /function goHome\(\)/);
 assert.match(app, /function askUncheck\(name\)/);
 assert.match(app, /text: "Uncheck"/);
@@ -713,19 +722,52 @@ assert.equal(privacy.x <= 200 && 200 <= privacy.x + privacy.w && privacy.y <= 18
 assert.equal(800 < privacy.x + privacy.w, false);
 assert.equal(900 < privacy.y + privacy.h, false);
 const privacyCap = logic.privacyBlock(1000, 1400, { width: 1, height: 1 });
-assert.deepStrictEqual([privacyCap.w, privacyCap.h], [620, 476]);
+assert.deepStrictEqual([privacyCap.w, privacyCap.h], [660, 644]);
 assert.equal(800 < privacyCap.x + privacyCap.w, false);
 assert.equal(700 < privacyCap.y + privacyCap.h, false);
-assert.deepStrictEqual(logic.privacyFractions({ width: 0.1, height: 9 }), { width: 0.45, height: 0.34 });
+assert.deepStrictEqual(logic.privacyFractions({ width: 0.1, height: 9 }), { width: 0.45, height: 0.46 });
 assert.equal(logic.privacyBlock(800, 1000, { width: 0.5, height: 0.2, x: 40, y: 90 }).x, 0);
 assert.equal(logic.privacyBlock(800, 1000, { width: 0.5, height: 0.2, x: 40, y: 90 }).y, 0);
 assert.deepStrictEqual(logic.privacyStep({ width: 0.55, height: 0.28 }, 1), { width: 0.57, height: 0.3 });
-assert.deepStrictEqual(logic.privacyStep({ width: 0.62, height: 0.34 }, 1), { width: 0.62, height: 0.34 });
-assert.deepStrictEqual(logic.privacyStep({ width: 0.45, height: 0.18 }, -1), { width: 0.45, height: 0.18 });
+assert.deepStrictEqual(logic.privacyStep({ width: 0.66, height: 0.46 }, 1), { width: 0.66, height: 0.46 });
+assert.deepStrictEqual(logic.privacyStep({ width: 0.45, height: 0.22 }, -1), { width: 0.45, height: 0.22 });
+const fitWords = [
+  { text: "FT", x0: 40, y0: 80, x1: 70, y1: 100 },
+  { text: "WALTON", x0: 78, y0: 80, x1: 160, y1: 100 },
+  { text: "MARY", x0: 168, y0: 80, x1: 230, y1: 100 },
+  { text: "FT", x0: 520, y0: 82, x1: 550, y1: 102 },
+  { text: "WALTON", x0: 558, y0: 82, x1: 640, y1: 102 },
+  { text: "BEACH", x0: 648, y0: 82, x1: 730, y1: 102 },
+  { text: "Description", x0: 40, y0: 360, x1: 180, y1: 384 }
+];
+const fitRules = [{ y: 120, span: 0.9 }, { y: 340, span: 0.92 }];
+const fitted = logic.privacyFit(1000, 1000, fitWords, fitRules, { width: 0.55, height: 0.28 });
+assert.strictEqual(fitted.detected, "both");
+assert.ok(fitted.width > 0.5 && fitted.width < 0.6);
+assert.ok(fitted.height > 0.33 && fitted.height < 0.38);
+const ruleOnly = logic.privacyFit(1000, 1000, [{ text: "Description", x0: 40, y0: 360, x1: 180, y1: 384 }], fitRules, { width: 0.5, height: 0.28 });
+assert.strictEqual(ruleOnly.detected, "rule");
+assert.ok(ruleOnly.width >= 0.55);
+const neither = logic.privacyFit(1000, 1000, [], [], { width: 0.55, height: 0.28 });
+assert.strictEqual(neither.detected, "none");
+assert.deepStrictEqual(neither, { width: 0.55, height: 0.28, detected: "none" });
+const pixels = new Uint8ClampedArray(40 * 80 * 4);
+pixels.fill(245);
+for (let x = 0; x < 40; x += 1) {
+  const i = (50 * 40 + x) * 4;
+  pixels[i] = 0; pixels[i + 1] = 0; pixels[i + 2] = 0; pixels[i + 3] = 255;
+}
+const scanned = logic.privacyRulesFromPixels(pixels, 40, 80);
+assert.ok(scanned.some((rule) => rule.y >= 48 && rule.y <= 52 && rule.span >= 0.9));
 assert.doesNotMatch(app, /Shrink privacy block/);
 assert.doesNotMatch(app, /Grow privacy block/);
+assert.match(app, /detectPrivacyFit/);
+assert.match(app, /privacyRulesFromCanvas/);
 assert.match(app, /Drag the corner to resize it/);
 assert.match(app, /requestAnimationFrame\(paint\)/);
+assert.match(app, /scale\(" \+ scaleX \+ ", " \+ scaleY \+ "\)/);
+assert.match(app, /maxEdge = 720/);
+assert.doesNotMatch(styles, /\.privacy-handle::after \{[^}]*box-shadow/);
 assert.match(app, /savePrivacyFractions\(fractionsFrom/);
 assert.match(styles, /\.privacy-handle::after/);
 assert.match(styles, /touch-action: none/);
