@@ -909,7 +909,7 @@
       }));
       menuItems.push(account);
     }
-    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(73) }));
+    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(74) }));
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
       el("a", { class: "brand", href: "#", "aria-label": "Flagged time" }, [
@@ -3335,6 +3335,8 @@
     if (!context) return source;
     context.fillStyle = "#fff";
     context.fillRect(0, 0, canvas.width, canvas.height);
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
     context.translate(canvas.width / 2, canvas.height / 2);
     context.rotate(rad);
     context.drawImage(source, -width / 2, -height / 2);
@@ -3603,7 +3605,7 @@
         copy.width = 0;
         copy.height = 0;
         resolve(blob ? URL.createObjectURL(blob) : "");
-      }, "image/jpeg", 0.85);
+      }, "image/jpeg", 0.92);
     });
   }
 
@@ -3637,25 +3639,42 @@
   }
 
   async function detectPrivacyFit(source) {
-    const rules = privacyRulesFromCanvas(source);
+    const fitted = Logic.ocrImageSize(source.width, source.height, 2000);
+    let sample = source;
+    let releaseSample = false;
+    if (fitted.width !== source.width || fitted.height !== source.height) {
+      const smaller = document.createElement("canvas");
+      smaller.width = fitted.width;
+      smaller.height = fitted.height;
+      const sampleContext = smaller.getContext("2d", { alpha: false });
+      if (sampleContext) {
+        sampleContext.imageSmoothingEnabled = true;
+        sampleContext.imageSmoothingQuality = "high";
+        sampleContext.drawImage(source, 0, 0, fitted.width, fitted.height);
+        sample = smaller;
+        releaseSample = true;
+      }
+    }
+    try {
+    const rules = privacyRulesFromCanvas(sample);
     let words = [];
     try {
       const mod = await import(TESSERACT_CDN);
       const Tesseract = (mod && typeof mod.createWorker === "function") ? mod : mod.default;
       if (!Tesseract || typeof Tesseract.createWorker !== "function") {
-        return Logic.privacyFit(source.width, source.height, [], rules, loadPrivacyFractions());
+        return Logic.privacyFit(sample.width, sample.height, [], rules, loadPrivacyFractions());
       }
       const worker = await Tesseract.createWorker("eng", 1, {
         workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/worker.min.js",
         corePath: "https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0"
       });
       try {
-        const top = Math.max(1, Math.round(source.height * 0.58));
+        const top = Math.max(1, Math.round(sample.height * 0.58));
         const crop = document.createElement("canvas");
-        crop.width = source.width;
+        crop.width = sample.width;
         crop.height = top;
         const cropContext = crop.getContext("2d", { alpha: false });
-        if (cropContext) cropContext.drawImage(source, 0, 0, source.width, top, 0, 0, source.width, top);
+        if (cropContext) cropContext.drawImage(sample, 0, 0, sample.width, top, 0, 0, sample.width, top);
         const result = await worker.recognize(crop, {}, { blocks: true });
         words = wordsFromRecognition(result && result.data);
         crop.width = 0;
@@ -3665,7 +3684,10 @@
     } catch (error) {
       words = [];
     }
-    return Logic.privacyFit(source.width, source.height, words, rules, loadPrivacyFractions());
+    return Logic.privacyFit(sample.width, sample.height, words, rules, loadPrivacyFractions());
+    } finally {
+      if (releaseSample) sample.width = 0;
+    }
   }
 
   function privacyPreview(urls) {
@@ -3775,12 +3797,14 @@
       }
     }
     try {
-      const size = Logic.ocrReaderSize(bitmap.width, bitmap.height, 2000);
+      const size = Logic.ocrImageSize(bitmap.width, bitmap.height, 4000);
       const canvas = document.createElement("canvas");
       canvas.width = size.width;
       canvas.height = size.height;
       const context = canvas.getContext("2d", { alpha: false });
       if (!context) return null;
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "high";
       context.drawImage(bitmap, 0, 0, size.width, size.height);
       const probe = cloneCanvas(canvas);
       grayscaleCanvas(probe);
@@ -3810,7 +3834,7 @@
         copy.height = 0;
         if (blob) blob.privacyBlocked = true;
         resolve(blob);
-      }, "image/jpeg", 0.85);
+      }, "image/jpeg", 0.92);
     });
   }
 
@@ -3823,7 +3847,7 @@
     if (!file.privacyBlocked && blockedContext) {
       paintPrivacyBlock(blockedContext, Logic.privacyBlock(blocked.width, blocked.height, loadPrivacyFractions()));
     }
-    const previewUrl = file.privacyBlocked ? "" : blocked.toDataURL("image/jpeg", 0.72);
+    const previewUrl = file.privacyBlocked ? "" : blocked.toDataURL("image/jpeg", 0.92);
     const prepared = cloneCanvas(file.privacyBlocked ? source : blocked);
     grayscaleCanvas(prepared);
     suppressGlare(prepared);
@@ -3956,6 +3980,40 @@
     return merged;
   }
 
+  async function visionImage(blob) {
+    const full = await blobToBase64(blob);
+    if (full.length <= 6000000) return full;
+    let bitmap = null;
+    try {
+      bitmap = await bitmapForReader(blob);
+    } catch (error) {
+      bitmap = null;
+    }
+    if (!bitmap) return full;
+    try {
+      const size = Logic.ocrImageSize(bitmap.width, bitmap.height, 2560);
+      const canvas = document.createElement("canvas");
+      canvas.width = size.width;
+      canvas.height = size.height;
+      const context = canvas.getContext("2d", { alpha: false });
+      if (!context) return full;
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, 0, 0, size.width, size.height);
+      const smaller = await new Promise((resolve) => {
+        canvas.toBlob((next) => {
+          canvas.width = 0;
+          canvas.height = 0;
+          resolve(next);
+        }, "image/jpeg", 0.9);
+      });
+      if (!smaller) return full;
+      return blobToBase64(smaller);
+    } finally {
+      if (bitmap && typeof bitmap.close === "function") bitmap.close();
+    }
+  }
+
   function blobToBase64(blob) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -3976,7 +4034,7 @@
     const cfg = window.WORK_ORDER_CONFIG || {};
     const base = String(cfg.SUPABASE_URL || "").trim().replace(/\/$/, "");
     if (!token || !base) return null;
-    const image = await blobToBase64(file);
+    const image = await visionImage(file);
     async function once() {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 45000);
@@ -4790,18 +4848,9 @@
       /* the remembered size still covers the corner */
     }
     const previewUrl = await new Promise((resolve) => {
-      const maxEdge = 720;
-      const scale = Math.min(1, maxEdge / Math.max(source.width, source.height));
-      const copy = document.createElement("canvas");
-      copy.width = Math.max(1, Math.round(source.width * scale));
-      copy.height = Math.max(1, Math.round(source.height * scale));
-      const context = copy.getContext("2d", { alpha: false });
-      if (context) context.drawImage(source, 0, 0, copy.width, copy.height);
-      copy.toBlob((blob) => {
-        copy.width = 0;
-        copy.height = 0;
+      source.toBlob((blob) => {
         resolve(blob ? URL.createObjectURL(blob) : "");
-      }, "image/jpeg", 0.72);
+      }, "image/jpeg", 0.92);
     });
     if (!previewUrl) {
       source.width = 0;
