@@ -909,7 +909,7 @@
       }));
       menuItems.push(account);
     }
-    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(72) }));
+    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(73) }));
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
       el("a", { class: "brand", href: "#", "aria-label": "Flagged time" }, [
@@ -4865,9 +4865,13 @@
     if (state.privacyGate) {
       return el("div", { class: "page-sheet privacy-gate" }, [
         el("p", { text: "Customer area blocked" }),
-        privacyPreview([state.privacyGate.previewUrl]),
-        el("button", { type: "button", class: "button-primary", text: "Continue", onclick: () => acceptPrivacy() }),
-        el("button", { type: "button", class: "text-button", text: "Cancel", onclick: () => cancelPrivacy() })
+        el("div", { class: "privacy-body" }, [
+          privacyPreview([state.privacyGate.previewUrl])
+        ]),
+        el("div", { class: "privacy-footer" }, [
+          el("button", { type: "button", class: "button-primary", text: "Continue", onclick: () => acceptPrivacy() }),
+          el("button", { type: "button", class: "button-small", text: "Cancel", onclick: () => cancelPrivacy() })
+        ])
       ]);
     }
     if (state.addChoice) {
