@@ -796,6 +796,8 @@
   }
 
   function normalizeJobName(blockText, fallbackName, laborLine, article, headerText) {
+    const specific = specificLaborName(laborLine) || specificLaborName(blockText);
+    if (specific) return { name: specific, confident: true };
     const lineTokens = foldOcr(laborLine).split(" ").filter(Boolean);
     if (phraseInTokens(lineTokens, "courtesy")) {
       return { name: "Courtesy check", confident: true };
@@ -940,11 +942,28 @@
     return "";
   }
 
+  function specificLaborName(text) {
+    const raw = String(text || "");
+    const lead = leadBeforeLabor(raw) || raw;
+    const upper = lead.toUpperCase();
+    if (!upper) return "";
+    if (/STANDARD\s+WHEEL\s+ALIGNMENT/.test(upper) && !/RECHECK|\bCHECK\b|\bCHK\b/.test(upper)) {
+      return "Standard wheel alignment";
+    }
+    if (/\bTIRE\s+INSTALLATION\b/.test(upper) && !/LOW\s*PROFILE/.test(upper)) return "Tire installation";
+    if (/\bTPMS\b/.test(upper) && /\bLABOR\b/.test(upper) && /VALVE|SERVICE\s+KIT/.test(upper)) {
+      return titleFromHeader(lead);
+    }
+    return "";
+  }
+
   function nameFromHeader(header, flushLines, laborLine, article, rules) {
     const ruled = applyJobNameRule(rules, header, article);
     if (ruled) return { name: ruled, confident: true };
     if (isCarCareHeader(header)) return { name: "Car care package w/ rotate", confident: true };
     if (isCompleteInspectionHeader(header)) return { name: "CVI", confident: true };
+    const specific = specificLaborName(laborLine) || specificLaborName(header);
+    if (specific) return { name: specific, confident: true };
     const alignTokens = foldOcr([header].concat(flushLines || [], laborLine || "").join(" ")).split(" ").filter(Boolean);
     const aligned = alignmentFromTokens(alignTokens);
     if (aligned) return { name: aligned, confident: true };
@@ -1001,6 +1020,7 @@
     if (/ALIGN/.test(upper) && /RECHECK/.test(upper)) return "Alignment recheck";
     if (/ALIGN/.test(upper) && /\b(?:CHECK|CHK)\b/.test(upper)) return "Alignment check";
     if (/COURTESY/.test(upper)) return "Courtesy check";
+    if (/STANDARD\s+WHEEL\s+ALIGNMENT/.test(upper) && !/RECHECK|\bCHECK\b|\bCHK\b/.test(upper)) return "Standard wheel alignment";
     if (/ALIGN/.test(upper)) return "Alignment";
     return titleCaseWords(source.replace(/\([^)]*\)/g, " "));
   }
@@ -1353,6 +1373,7 @@
     for (let i = 0; i < raw.length; i += 1) {
       if (isVehicleStop(raw[i])) break;
       if (/^(?:vin|lic|license|plate|mileage|odometer)$/i.test(raw[i])) break;
+      if (/^tech(?:nician)?$/i.test(raw[i]) || /^t#$/i.test(raw[i])) break;
       if (/^\d{5,}$/.test(raw[i])) break;
       if (raw[i] === "[" || /^\[/.test(raw[i])) {
         if (!/\]$/.test(raw[i])) {
@@ -1405,6 +1426,7 @@
     if (inline && !isVehicleStop(inline) && !isEngineLine(inline) && !isJobHeaderLine(inline)) collected.push(inline);
     for (let i = start + 1; i < lines.length && collected.length < 4; i += 1) {
       if (isVehicleStop(lines[i]) || isEngineLine(lines[i]) || isJobHeaderLine(lines[i]) || /\b(?:DESCRIPTION|ARTICLE|FRH)\b/i.test(lines[i])) break;
+      if (/^TECH(?:NICIAN)?\b/i.test(lines[i]) || /^T#\b/i.test(lines[i])) break;
       collected.push(lines[i]);
     }
     const parsed = vehicleFromDetailText(collected.join(" "));
@@ -1808,13 +1830,13 @@
     if (!article) return null;
     const at = normalized.match(/(?:^|\D)\d{7}(?!\d)/);
     let after = normalized.slice(at.index + at[0].length);
-    const hadTech = /^\s*\d{2}\s*T[SN]\b/i.test(after);
+    const hadMarkedTech = /^\s*\d{2}\s*T[SN]\b/i.test(after);
     after = after.replace(/^\s*\d{2}\s*T[SN]\b/i, " ");
-    const techThenMore = after.match(/^\s*75\b(\s+\S[\s\S]*)$/);
-    if (techThenMore) after = techThenMore[1];
+    const bareTech = after.match(/^\s*\d{2}\b(\s+(?:\d+\.\d{1,2}|\d{2})\b[\s\S]*)$/);
+    if (bareTech) after = bareTech[1];
     const token = hoursTokenFromTail(after);
     if (!token) return null;
-    if (/^[01]/.test(article) && !hadTech && !techThenMore && /^\d{2}$/.test(token) && !/\d+\.\d/.test(after)) return null;
+    if (/^[01]/.test(article) && !hadMarkedTech && !bareTech && /^\d{2}$/.test(token) && !/\d+\.\d/.test(after)) return null;
     const tenths = tenthsFromHoursToken(token);
     if (tenths == null || tenths <= 0 || tenths > 60) return null;
     return { article: article, tenths: tenths };
@@ -2316,8 +2338,9 @@
     const numeric = typeof rawHours === "number" ? rawHours : Number(String(rawHours == null ? "" : rawHours).replace(/[^0-9.]/g, ""));
     const rawFrh = job && job.frh;
     const frh = typeof rawFrh === "number" ? rawFrh : Number(String(rawFrh == null ? "" : rawFrh).replace(/[^0-9.]/g, ""));
-    if (/^0\d{8}$/.test(article) && !article.startsWith("00")) {
+    if (/^\d{9}$/.test(article) && !article.startsWith("00")) {
       const expected = Number(article.slice(0, 2)) / 10;
+      if (!(expected > 0)) return null;
       if (Number.isFinite(numeric) && numeric > 0 && Math.abs(numeric - expected) > 0.05) return null;
       return expected;
     }
@@ -2341,7 +2364,10 @@
       const known = knownShopName(name);
       const upper = name.toUpperCase();
       let mapped = known || name;
-      if (!known && /ALIGN/.test(upper) && /RECHECK/.test(upper)) mapped = "Alignment recheck";
+      if (!known && /STANDARD\s+WHEEL\s+ALIGNMENT/.test(upper) && !/RECHECK|\bCHECK\b|\bCHK\b/.test(upper)) mapped = "Standard wheel alignment";
+      else if (!known && /\bTIRE\s+INSTALLATION\b/.test(upper) && !/LOW\s*PROFILE/.test(upper)) mapped = "Tire installation";
+      else if (!known && /\bTPMS\b/.test(upper) && /\bLABOR\b/.test(upper) && /VALVE|SERVICE\s+KIT/.test(upper)) mapped = "TPMS valve service kit labor";
+      else if (!known && /ALIGN/.test(upper) && /RECHECK/.test(upper)) mapped = "Alignment recheck";
       else if (!known && /ALIGN/.test(upper) && /\b(?:CHECK|CHK)\b/.test(upper)) mapped = "Alignment check";
       else if (!known && /ALIGN/.test(upper)) mapped = "Alignment";
       else if (!known && /LIFETIME/.test(upper) && /ROTAT/.test(upper) && /BALANCE/.test(upper)) mapped = "Tire rotation w/ lifetime balance recheck";

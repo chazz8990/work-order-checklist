@@ -180,10 +180,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261202as/);
-assert.match(index, /logic\.js\?v=20261202as/);
-assert.match(index, /app\.js\?v=20261202as/);
-assert.match(index, /styles\.css\?v=20261202as/);
+assert.match(index, /config\.js\?v=20261203a/);
+assert.match(index, /logic\.js\?v=20261203a/);
+assert.match(index, /app\.js\?v=20261203a/);
+assert.match(index, /styles\.css\?v=20261203a/);
 assert.match(app, /function goHome\(\)/);
 assert.match(app, /function askUncheck\(name\)/);
 assert.match(app, /text: "Uncheck"/);
@@ -1417,15 +1417,20 @@ const visionRead = logic.visionToParsed({
   ]
 });
 assert.equal(visionRead.vehicle, "2022 Toyota Highlander Hybrid Platinum");
-assert.equal(visionRead.jobs.length, 1);
-assert.equal(visionRead.jobs[0].name, "Alignment recheck");
-assert.equal(visionRead.jobs[0].tenths, 8);
-assert.equal(visionRead.jobs[0].sourceArticle, "087022837");
+assert.deepStrictEqual(visionRead.jobs.map((job) => [job.name, job.tenths, job.sourceArticle]), [
+  ["Alignment recheck", 8, "087022837"],
+  ["Set ea", 32, "327003211"],
+  ["Spark plugs", 18, "187042455"]
+]);
 const readerSource = fs.readFileSync(path.join(root, "supabase/functions/read-ticket/index.ts"), "utf8");
 assert.match(readerSource, /VISION_API_KEY/);
 assert.match(readerSource, /gemini-3\.5-flash-lite/);
 assert.match(readerSource, /FRH Hours/);
 assert.match(readerSource, /35TS/);
+assert.match(readerSource, /Ignore them/);
+assert.match(readerSource, /127004578/);
+assert.match(readerSource, /Do not add Courtesy check/);
+assert.match(readerSource, /\^\\d\{9\}\$/);
 assert.doesNotMatch(readerSource, /temperature/);
 assert.doesNotMatch(readerSource, /console\.log\([^)]*image/);
 assert.match(readerSource, /vision_unconfigured/);
@@ -1444,6 +1449,62 @@ assert.deepStrictEqual(silveradoRead.jobs.map((job) => [job.name, logic.formatHo
   ["Alignment recheck", "0.8", false, 0]
 ]);
 assert.strictEqual(silveradoRead.jobs.reduce((sum, job) => sum + job.tenths, 0), 67);
+const sportage = [
+  "Vehicle Details:",
+  "2019 KIA SPORTAGE EX",
+  "TECHNICIAN 75",
+  "FIRESTONE TIRE PACKAGE",
+  "  TIRE 003076 75 4",
+  "  TPMS VALVE SERVICE KIT 7012743 75 4",
+  "  TPMS VALVE SERVICE KIT LABOR 037008190 75 1",
+  "  TIRE INSTALLATION 067015016 75 4",
+  "  LIFETIME BALANCE 007013627 75 1",
+  "  STATE TIRE FEE 007095761 75 4",
+  "  SCRAP TIRE 007075078 75 4",
+  "ALIGNMENT SERVICE",
+  "  STANDARD WHEEL ALIGNMENT 127004578 75 1",
+  "COURTESY CHECK",
+  "  COURTESY CHECK 017046930 75 1"
+].join("\n");
+const sportageRead = logic.parseWorkOrderText(sportage);
+assert.strictEqual(sportageRead.vehicle, "2019 Kia Sportage EX");
+assert.doesNotMatch(sportageRead.vehicle, /75|Technician/);
+assert.deepStrictEqual(sportageRead.jobs.map((job) => [job.name, logic.formatHours(job.tenths), job.sourceArticle]), [
+  ["TPMS valve service kit labor", "0.3", "037008190"],
+  ["Tire installation", "0.6", "067015016"],
+  ["Standard wheel alignment", "1.2", "127004578"],
+  ["Courtesy check", "0.1", "017046930"]
+]);
+assert.strictEqual(sportageRead.jobs.reduce((sum, job) => sum + job.tenths, 0), 22);
+const noLabor = logic.parseWorkOrderText([
+  "FIRESTONE TIRE PACKAGE",
+  "TIRE 003076 75 4",
+  "TPMS VALVE SERVICE KIT 7012743 75 4",
+  "LIFETIME BALANCE 007013627 75 1",
+  "STATE TIRE FEE 007095761 75 4",
+  "SCRAP TIRE 007075078 75 4"
+].join("\n"));
+assert.deepStrictEqual(noLabor.jobs, []);
+const sportageVision = logic.visionToParsed({
+  vehicle: "2019 Kia Sportage EX",
+  jobs: [
+    { name: "TPMS valve service kit labor", hours: 0.3, frh: 0.3, article: "037008190", tech: "75" },
+    { name: "Tire installation", hours: 0.6, article: "067015016", tech: "75" },
+    { name: "Standard wheel alignment", hours: 1.2, article: "127004578", tech: "75" },
+    { name: "Courtesy check", hours: 0.1, article: "017046930", tech: "75" },
+    { name: "Lifetime balance", hours: 0, article: "007013627", tech: "75" },
+    { name: "State tire fee", hours: 0, article: "007095761", tech: "75" },
+    { name: "Scrap tire", hours: 0, article: "007075078", tech: "75" },
+    { name: "TPMS valve service kit", hours: 4, article: "7012743", tech: "75" }
+  ]
+});
+assert.deepStrictEqual(sportageVision.jobs.map((job) => [job.name, logic.formatHours(job.tenths)]), [
+  ["TPMS valve service kit labor", "0.3"],
+  ["Tire installation", "0.6"],
+  ["Standard wheel alignment", "1.2"],
+  ["Courtesy check", "0.1"]
+]);
+assert.strictEqual(sportageVision.jobs.reduce((sum, job) => sum + job.tenths, 0), 22);
 const silveradoVision = logic.visionToParsed({
   vehicle: "2009 Chevrolet Silverado 1500 LT",
   jobs: [
