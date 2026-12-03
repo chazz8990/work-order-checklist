@@ -725,16 +725,55 @@ button.vehicle-title {
 .page-sheet .button-small { width: 100%; }
 
 .privacy-gate {
-  max-height: calc(100dvh - 1.5rem);
-  overflow: auto;
+  top: max(0.4rem, env(safe-area-inset-top, 0px));
+  bottom: 0;
+  max-height: 100dvh;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding-bottom: max(0.85rem, env(safe-area-inset-bottom, 0px));
 }
-.privacy-gate .privacy-frame { width: 100%; }
+.privacy-gate .privacy-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.privacy-gate .privacy-previews {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  align-items: center;
+  justify-content: center;
+}
+.privacy-gate .privacy-frame {
+  width: auto;
+  max-width: 100%;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
 .privacy-gate .privacy-preview {
-  width: 100%;
+  width: auto;
   height: auto;
-  max-height: none;
+  max-width: 100%;
+  max-height: calc(100dvh - 15.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
   background: #f4f1ea;
+}
+.privacy-footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.privacy-footer .button-primary,
+.privacy-footer .button-small {
+  width: 100%;
+  margin: 0;
 }
 
 .hours-button.is-uncertain {
@@ -1414,8 +1453,8 @@ input.is-uncertain {
   pointer-events: none;
 }
 .privacy-previews { display: flex; flex-direction: column; gap: 0.6rem; margin: 0.2rem 0 0.8rem; }
-.privacy-frame { position: relative; touch-action: none; }
-.privacy-preview { width: 100%; height: auto; display: block; border-radius: 8px; background: #111; }
+.privacy-frame { position: relative; max-width: 100%; }
+.privacy-preview { width: 100%; height: auto; min-width: 0; display: block; border-radius: 8px; background: #111; }
 .privacy-box {
   position: absolute;
   z-index: 1;
@@ -1428,7 +1467,6 @@ input.is-uncertain {
   padding: 0.35rem 0.5rem;
   background: #000;
   color: #fff;
-  touch-action: none;
   pointer-events: none;
   transform-origin: 0 0;
 }

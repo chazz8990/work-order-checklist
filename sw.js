@@ -1,6 +1,6 @@
 // Cache for this published copy. Bump APP_VERSION when the site changes.
-const VERSION = "20261203h";
-const CACHE = "work-order-20261203h";
+const VERSION = "20261203i";
+const CACHE = "work-order-20261203i";
 const ASSETS = [
   "./",
   "./index.html",
