@@ -1,6 +1,6 @@
 // Cache for this published copy. Bump APP_VERSION when the site changes.
-const VERSION = "20261203f";
-const CACHE = "work-order-20261203f";
+const VERSION = "20261203g";
+const CACHE = "work-order-20261203g";
 const ASSETS = [
   "./",
   "./index.html",
@@ -9,7 +9,8 @@ const ASSETS = [
   "./logic.js?v=" + VERSION,
   "./app.js?v=" + VERSION,
   "./sw-register.js?v=" + VERSION,
-  "./manifest.webmanifest?v=" + VERSION
+  "./manifest.webmanifest?v=" + VERSION,
+  "./icon.svg?v=" + VERSION
 ];
 
 self.addEventListener("install", (event) => {
