@@ -909,7 +909,7 @@
       }));
       menuItems.push(account);
     }
-    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(74) }));
+    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(75) }));
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
       el("a", { class: "brand", href: "#", "aria-label": "Flagged time" }, [
@@ -3538,6 +3538,40 @@
   const PRIVACY_KEY = "work-order-privacy-block";
   let privacySources = [];
   let privacyPreviewUrls = [];
+  let privacyLive = null;
+
+  function activePrivacyFit() {
+    return privacyLive || loadPrivacyFractions();
+  }
+
+  function placePrivacyBox(box, fit) {
+    const place = Logic.privacyPlace(fit || {});
+    box.style.left = (place.x * 100) + "%";
+    box.style.top = (place.y * 100) + "%";
+    box.style.width = (place.width * 100) + "%";
+    box.style.height = (place.height * 100) + "%";
+  }
+
+  function layoutPrivacyImage(image, frame) {
+    const naturalW = image.naturalWidth || 0;
+    const naturalH = image.naturalHeight || 0;
+    if (!naturalW || !naturalH) return;
+    const body = frame.closest(".privacy-body") || frame.parentElement;
+    const note = frame.parentElement ? frame.parentElement.querySelector(".privacy-note") : null;
+    const noteH = note ? note.offsetHeight + 10 : 0;
+    const maxW = Math.max(1, body ? body.clientWidth : naturalW);
+    const maxH = Math.max(80, (body ? body.clientHeight : naturalH) - noteH);
+    const scale = Math.min(maxW / naturalW, maxH / naturalH);
+    const cssW = Math.max(1, Math.round(naturalW * scale));
+    const cssH = Math.max(1, Math.round(naturalH * scale));
+    image.style.width = cssW + "px";
+    image.style.height = cssH + "px";
+    image.style.maxWidth = "100%";
+    image.style.maxHeight = "100%";
+    image.style.objectFit = "contain";
+    frame.style.width = cssW + "px";
+    frame.style.height = cssH + "px";
+  }
 
   function releasePrivacySources() {
     privacySources.forEach((canvas) => {
@@ -3633,9 +3667,8 @@
   function privacyRulesFromCanvas(canvas) {
     const context = canvas.getContext("2d", { willReadFrequently: true });
     if (!context) return [];
-    const height = Math.max(1, Math.round(canvas.height * 0.58));
-    const image = context.getImageData(0, 0, canvas.width, height);
-    return Logic.privacyRulesFromPixels(image.data, canvas.width, height);
+    const image = context.getImageData(0, 0, canvas.width, canvas.height);
+    return Logic.privacyRulesFromPixels(image.data, canvas.width, canvas.height);
   }
 
   async function detectPrivacyFit(source) {
@@ -3669,12 +3702,11 @@
         corePath: "https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0"
       });
       try {
-        const top = Math.max(1, Math.round(sample.height * 0.58));
         const crop = document.createElement("canvas");
         crop.width = sample.width;
-        crop.height = top;
+        crop.height = sample.height;
         const cropContext = crop.getContext("2d", { alpha: false });
-        if (cropContext) cropContext.drawImage(sample, 0, 0, sample.width, top, 0, 0, sample.width, top);
+        if (cropContext) cropContext.drawImage(sample, 0, 0);
         const result = await worker.recognize(crop, {}, { blocks: true });
         words = wordsFromRecognition(result && result.data);
         crop.width = 0;
@@ -3692,7 +3724,7 @@
 
   function privacyPreview(urls) {
     const wrap = el("div", { class: "privacy-previews" });
-    const fractions = loadPrivacyFractions();
+    const fractions = activePrivacyFit();
     (urls || []).forEach((url) => {
       const frame = el("div", { class: "privacy-frame" });
       const image = el("img", {
@@ -3708,15 +3740,18 @@
         class: "privacy-handle",
         "aria-label": "Resize privacy block"
       });
-      box.style.width = (fractions.width * 100) + "%";
-      box.style.height = (fractions.height * 100) + "%";
+      placePrivacyBox(box, fractions);
       box.append(handle);
+      function layout() { layoutPrivacyImage(image, frame); }
+      image.addEventListener("load", layout);
+      window.addEventListener("resize", layout);
+      if (image.complete) layout();
       handle.addEventListener("pointerdown", (event) => {
         if (event.button != null && event.button !== 0) return;
         event.preventDefault();
         try { handle.setPointerCapture(event.pointerId); } catch (error) { /* pointer capture is optional */ }
         const bounds = image.getBoundingClientRect();
-        const start = loadPrivacyFractions();
+        const start = activePrivacyFit();
         const originX = event.clientX;
         const originY = event.clientY;
         let latest = start;
@@ -3724,10 +3759,13 @@
         box.style.transformOrigin = "0 0";
         box.style.willChange = "transform";
         function fractionsFrom(ev) {
-          return Logic.privacyFractions({
+          const raw = {
+            x: start.x || 0,
+            y: start.y || 0,
             width: start.width + (ev.clientX - originX) / Math.max(1, bounds.width),
             height: start.height + (ev.clientY - originY) / Math.max(1, bounds.height)
-          });
+          };
+          return Logic.privacyPlace(raw);
         }
         function paint() {
           frameId = 0;
@@ -3746,11 +3784,18 @@
           handle.removeEventListener("pointercancel", up);
           if (frameId) cancelAnimationFrame(frameId);
           try { handle.releasePointerCapture(ev.pointerId); } catch (error) { /* already released */ }
-          latest = savePrivacyFractions(fractionsFrom(ev));
+          latest = fractionsFrom(ev);
+          privacyLive = {
+            x: start.x || 0,
+            y: start.y || 0,
+            width: latest.width,
+            height: latest.height,
+            detected: (privacyLive && privacyLive.detected) || "saved"
+          };
+          if ((privacyLive.x || 0) < 0.03 && (privacyLive.y || 0) < 0.03) savePrivacyFractions(privacyLive);
           box.style.transform = "none";
           box.style.willChange = "auto";
-          box.style.width = (latest.width * 100) + "%";
-          box.style.height = (latest.height * 100) + "%";
+          placePrivacyBox(box, privacyLive);
         }
         handle.addEventListener("pointermove", move, { passive: true });
         handle.addEventListener("pointerup", up, { passive: true });
@@ -3827,7 +3872,7 @@
   function blockedBlob(source) {
     const copy = cloneCanvas(source);
     const context = copy.getContext("2d", { alpha: false });
-    if (context) paintPrivacyBlock(context, Logic.privacyBlock(copy.width, copy.height, loadPrivacyFractions()));
+    if (context) paintPrivacyBlock(context, Logic.privacyBlock(copy.width, copy.height, activePrivacyFit()));
     return new Promise((resolve) => {
       copy.toBlob((blob) => {
         copy.width = 0;
@@ -3845,7 +3890,7 @@
     const blocked = cloneCanvas(source);
     const blockedContext = blocked.getContext("2d", { alpha: false });
     if (!file.privacyBlocked && blockedContext) {
-      paintPrivacyBlock(blockedContext, Logic.privacyBlock(blocked.width, blocked.height, loadPrivacyFractions()));
+      paintPrivacyBlock(blockedContext, Logic.privacyBlock(blocked.width, blocked.height, activePrivacyFit()));
     }
     const previewUrl = file.privacyBlocked ? "" : blocked.toDataURL("image/jpeg", 0.92);
     const prepared = cloneCanvas(file.privacyBlocked ? source : blocked);
@@ -4843,7 +4888,8 @@
     setStatus("Fitting the privacy box…");
     try {
       const fit = await detectPrivacyFit(source);
-      if (fit && fit.detected && fit.detected !== "none") savePrivacyFractions(fit);
+      privacyLive = fit && fit.detected && fit.detected !== "none" ? fit : null;
+      if (privacyLive && (privacyLive.x || 0) < 0.03 && (privacyLive.y || 0) < 0.03) savePrivacyFractions(privacyLive);
     } catch (error) {
       /* the remembered size still covers the corner */
     }

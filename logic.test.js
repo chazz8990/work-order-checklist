@@ -180,14 +180,14 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261203j/);
-assert.match(index, /logic\.js\?v=20261203j/);
-assert.match(index, /app\.js\?v=20261203j/);
-assert.match(index, /styles\.css\?v=20261203j/);
-assert.match(index, /sw-register\.js\?v=20261203j/);
+assert.match(index, /config\.js\?v=20261203k/);
+assert.match(index, /logic\.js\?v=20261203k/);
+assert.match(index, /app\.js\?v=20261203k/);
+assert.match(index, /styles\.css\?v=20261203k/);
+assert.match(index, /sw-register\.js\?v=20261203k/);
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
 const swRegister = fs.readFileSync(path.join(root, "sw-register.js"), "utf8");
-assert.match(sw, /work-order-20261203j/);
+assert.match(sw, /work-order-20261203k/);
 assert.match(sw, /skipWaiting/);
 assert.match(sw, /clients\.claim/);
 assert.match(swRegister, /controllerchange/);
@@ -752,6 +752,8 @@ const fitWords = [
 const fitRules = [{ y: 120, span: 0.9 }, { y: 340, span: 0.92 }];
 const fitted = logic.privacyFit(1000, 1000, fitWords, fitRules, { width: 0.55, height: 0.28 });
 assert.strictEqual(fitted.detected, "both");
+assert.strictEqual(fitted.x, 0);
+assert.strictEqual(fitted.y, 0);
 assert.ok(fitted.width > 0.5 && fitted.width < 0.6);
 assert.ok(fitted.height > 0.33 && fitted.height < 0.38);
 const phoneAboveRule = fitWords.concat([
@@ -771,8 +773,12 @@ const ruleOnly = logic.privacyFit(1000, 1000, [{ text: "Description", x0: 40, y0
 assert.strictEqual(ruleOnly.detected, "rule");
 assert.ok(ruleOnly.width >= 0.55);
 const neither = logic.privacyFit(1000, 1000, [], [], { width: 0.55, height: 0.28 });
-assert.strictEqual(neither.detected, "none");
-assert.deepStrictEqual(neither, { width: 0.55, height: 0.28, detected: "none" });
+assert.strictEqual(neither.detected, "fallback");
+assert.strictEqual(neither.x, 0);
+assert.strictEqual(neither.y, 0);
+assert.ok(neither.width >= 0.6);
+assert.ok(neither.height >= 0.4);
+assert.ok(neither.height <= 0.46);
 const pixels = new Uint8ClampedArray(40 * 80 * 4);
 pixels.fill(245);
 for (let x = 0; x < 40; x += 1) {
@@ -869,7 +875,7 @@ const sceneFit = logic.privacyFit(sceneW, sceneH, sceneWords, sceneRules, { widt
 const scenePhone = sceneWords.find((word) => word.text === "010-0199");
 const sceneDescription = sceneWords.find((word) => word.text === "Description");
 const sceneJob = sceneWords.find((word) => word.text === "ALIGNMENTS");
-const sceneBottom = sceneFit.height * sceneH;
+const sceneBottom = (sceneFit.y + sceneFit.height) * sceneH;
 assert.strictEqual(sceneFit.detected, "both");
 assert.ok(sceneBottom > scenePhone.y1);
 assert.ok(sceneBottom < sceneDescription.y0);
@@ -877,6 +883,35 @@ assert.ok(sceneBottom < sceneJob.y0);
 const sceneFooter = sceneWords.find((word) => word.text === "charge");
 assert.ok(sceneBottom < sceneFooter.y0);
 assert.ok(sceneRules.some((rule) => rule.span >= 0.6 && rule.y < sceneDescription.y0 && rule.y1 > scenePhone.y1));
+function shiftWord(word, dx, dy) {
+  return { text: word.text, x0: word.x0 + dx, y0: word.y0 + dy, x1: word.x1 + dx, y1: word.y1 + dy };
+}
+const insetWords = fitWords.concat([
+  { text: "(555)", x0: 36, y0: 300, x1: 100, y1: 328 },
+  { text: "010-0199", x0: 108, y0: 300, x1: 230, y1: 334 },
+  { text: "Customer", x0: 36, y0: 140, x1: 150, y1: 164 },
+  { text: "MILEAGE", x0: 360, y0: 300, x1: 470, y1: 328 }
+]).map((word) => shiftWord(word, 700, 400));
+const insetFit = logic.privacyFit(2000, 1500, insetWords, [{ y: 736, y1: 748, x0: 720, x1: 1320, span: 0.3 }], { width: 0.55, height: 0.28 });
+assert.strictEqual(insetFit.detected, "both");
+assert.ok(insetFit.x > 0.2);
+assert.ok(insetFit.y > 0.15);
+assert.ok(insetFit.x * 2000 < 740);
+assert.ok((insetFit.x + insetFit.width) * 2000 > 1200);
+assert.ok((insetFit.y + insetFit.height) * 1500 > 734);
+assert.ok((insetFit.y + insetFit.height) * 1500 < 760);
+const halfWords = insetWords.map((word) => ({
+  text: word.text,
+  x0: word.x0 / 2,
+  y0: word.y0 / 2,
+  x1: word.x1 / 2,
+  y1: word.y1 / 2
+}));
+const halfFit = logic.privacyFit(1000, 750, halfWords, [{ y: 368, y1: 374, x0: 360, x1: 660, span: 0.3 }], { width: 0.55, height: 0.28 });
+assert.ok(Math.abs(halfFit.x - insetFit.x) < 0.03);
+assert.ok(Math.abs(halfFit.y - insetFit.y) < 0.03);
+assert.ok(Math.abs(halfFit.width - insetFit.width) < 0.03);
+assert.ok(Math.abs(halfFit.height - insetFit.height) < 0.03);
 assert.doesNotMatch(app, /Shrink privacy block/);
 assert.doesNotMatch(app, /Grow privacy block/);
 assert.match(app, /detectPrivacyFit/);
@@ -884,6 +919,11 @@ assert.match(app, /privacyRulesFromCanvas/);
 assert.match(app, /Drag the corner to resize it/);
 assert.match(app, /requestAnimationFrame\(paint\)/);
 assert.match(app, /scale\(" \+ scaleX \+ ", " \+ scaleY \+ "\)/);
+assert.match(app, /naturalWidth/);
+assert.match(app, /naturalHeight/);
+assert.match(app, /image\.style\.width = cssW \+ "px"/);
+assert.match(app, /image\.style\.height = cssH \+ "px"/);
+assert.match(app, /objectFit = "contain"/);
 assert.match(app, /ocrImageSize\(bitmap\.width, bitmap\.height, 4000\)/);
 assert.match(app, /imageSmoothingQuality = "high"/);
 assert.match(app, /"image\/jpeg", 0\.92/);
@@ -892,7 +932,7 @@ assert.match(app, /ocrImageSize\(bitmap\.width, bitmap\.height, 2560\)/);
 assert.match(app, /"image\/jpeg", 0\.9/);
 assert.doesNotMatch(app, /maxEdge = 720/);
 assert.doesNotMatch(styles, /\.privacy-handle::after \{[^}]*box-shadow/);
-assert.match(app, /savePrivacyFractions\(fractionsFrom/);
+assert.match(app, /savePrivacyFractions\(privacyLive\)/);
 assert.match(styles, /\.privacy-handle::after/);
 assert.match(styles, /touch-action: none/);
 assert.doesNotMatch(styles, /\.privacy-handle \{[^}]*border-radius: 50%/);
@@ -907,7 +947,7 @@ assert.doesNotMatch(styles, /\.privacy-frame \{[^}]*touch-action:\s*none/);
 assert.match(styles, /\.privacy-handle \{[^}]*touch-action:\s*none/);
 assert.match(styles, /\.privacy-box \{[^}]*pointer-events: none/);
 assert.doesNotMatch(styles, /max-height:\s*52vh/);
-assert.match(app, /start\.width \+ \(ev\.clientX - originX\)/);
+assert.match(app, /start\.width \+ \(ev\.clientX - originX\) \/ Math\.max\(1, bounds\.width\)/);
 assert.match(app, /pageShots\.length >= 2/);
 assert.match(app, /beginPrivacy\(files\)/);
 const acceptPrivacy = app.slice(app.indexOf("async function acceptPrivacy"), app.indexOf("function cancelPrivacy"));
