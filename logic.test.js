@@ -180,10 +180,10 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261203a/);
-assert.match(index, /logic\.js\?v=20261203a/);
-assert.match(index, /app\.js\?v=20261203a/);
-assert.match(index, /styles\.css\?v=20261203a/);
+assert.match(index, /config\.js\?v=20261203b/);
+assert.match(index, /logic\.js\?v=20261203b/);
+assert.match(index, /app\.js\?v=20261203b/);
+assert.match(index, /styles\.css\?v=20261203b/);
 assert.match(app, /function goHome\(\)/);
 assert.match(app, /function askUncheck\(name\)/);
 assert.match(app, /text: "Uncheck"/);
@@ -466,6 +466,45 @@ assert.deepStrictEqual(parsed.jobs.map((job) => job.name), [
 ]);
 assert.deepStrictEqual(parsed.jobs.map((job) => job.tenths), [3, 18, 8, 8, 7, 7, 7, 5]);
 assert.strictEqual(logic.formatHours(parsed.jobs.reduce((sum, job) => sum + job.tenths, 0)), "6.3");
+assert.strictEqual(logic.parseWorkOrderText("2009 CHEVROLET SILVERADO 1500 LT\nCOURTESY CHECK\n017046930").vehicle, "2009 Chevrolet Silverado 1500 LT");
+const flushRotation = logic.parseWorkOrderText([
+  "FRH Hours",
+  "TIRE ROTATION W/ LIFETIME BALANCE RECHECK",
+  "TIRE ROTATION - NO CHARGE",
+  "LIFETIME BALANCE RECHECK LABOR 7072354 35TS 0.5 1",
+  "Page 1 of 1"
+].join("\n"));
+assert.strictEqual(flushRotation.jobs[0].name, "Tire rotation w/ lifetime balance recheck");
+assert.strictEqual(flushRotation.jobs[0].tenths, 5);
+const pageOne = logic.parseWorkOrderText("OIL CHANGE\n037003355\nPage 1 of 2");
+const pageTwo = logic.parseWorkOrderText("COOLANT FLUSH\n087003302\nPage 2 of 2");
+assert.strictEqual(pageOne.page, 1);
+assert.strictEqual(pageOne.pages, 2);
+assert.strictEqual(pageTwo.page, 2);
+const missingPage = logic.mergeWorkOrders([pageOne]);
+assert.strictEqual(missingPage.pageWarning, "This is page 1 of 2. Another page was not included.");
+const onlySecond = logic.mergeWorkOrders([pageTwo]);
+assert.strictEqual(onlySecond.pageWarning, "This is page 2 of 2. Another page was not included.");
+const bothPages = logic.mergeWorkOrders([pageOne, pageTwo]);
+assert.strictEqual(bothPages.pageWarning, "");
+assert.deepStrictEqual(bothPages.jobs.map((job) => job.name), ["Oil change", "Coolant flush"]);
+const shopNames = logic.visionToParsed({
+  vehicle: "2025 Subaru Crosstrek Wilderness",
+  pageInfo: { page: 1, pages: 1 },
+  jobs: [
+    { name: "OIL CHANGE LABOR", hours: 0.3, article: "037003355" },
+    { name: "SPARK PLUGS", hours: 1.8, article: "187042455" },
+    { name: "FRONT DIFFERENTIAL", hours: 0.7, article: "077006635" },
+    { name: "CVT FLUID EXCHANGE", hours: 0.8, article: "087003251" }
+  ]
+});
+assert.deepStrictEqual(shopNames.jobs.map((job) => job.name), [
+  "Oil change",
+  "Spark plugs",
+  "Front diff service",
+  "Transmission/CVT fluid exchange"
+]);
+assert.match(app, /review\.pageWarning/);
 assert.strictEqual(parsed.jobs[0].lowConfidence, true);
 assert.strictEqual(parsed.jobs[1].lowConfidence, false);
 assert.strictEqual(logic.parseWorkOrderText("OIL CHANGE\nPART 1234567\n037003355").jobs.length, 1);
@@ -709,7 +748,7 @@ assert.match(app, /readWorkOrderPhotos\(\[file\]/);
 const visionFn = app.slice(app.indexOf("async function readVision"), app.indexOf("async function readBlockedPhotos"));
 assert.match(visionFn, /privacyBlocked !== true/);
 assert.ok(visionFn.indexOf("privacyBlocked") < visionFn.indexOf("fetch("));
-assert.match(visionFn, /20000/);
+assert.match(visionFn, /45000/);
 assert.match(app, /Choose photos/);
 assert.match(app, /onclick: \(\) => openPhotoChoices\(null\)/);
 assert.doesNotMatch(app, /Fluids from the photo/);
@@ -957,8 +996,27 @@ assert.strictEqual(logic.applyJobNameRule([
 assert.strictEqual(logic.parseWorkOrderText(cviSheet, {
   rules: [{ headerKey: "complete vehicle inspection", name: "Shop inspection" }]
 }).jobs[0].name, "Shop inspection");
-assert.strictEqual(logic.ticketDraftFromReading({ jobs: [] }, "2026-12-01"), null);
-assert.strictEqual(logic.ticketDraftFromReading({ jobs: [{ name: "CVI", tenths: 0 }], vehicle: "" }, "2026-12-01"), null);
+const emptyDraft = logic.ticketDraftFromReading({ jobs: [] }, "2026-12-01");
+assert.deepStrictEqual(emptyDraft.jobs, []);
+assert.ok(emptyDraft.banners.includes("No jobs were read."));
+assert.strictEqual(logic.ticketDraftFromReading({ jobs: [{ name: "CVI", tenths: 0 }], vehicle: "" }, "2026-12-01").vehicle, "Unknown vehicle");
+const filled = logic.mergeReaderResults(
+  { vehicle: "2019 Kia Sportage EX", jobs: [{ name: "Courtesy check", tenths: 1, sourceArticle: "017046930" }] },
+  { jobs: [
+    { name: "TPMS valve service kit labor", tenths: 3, sourceArticle: "037008190" },
+    { name: "Courtesy check", tenths: 1, sourceArticle: "017046930" }
+  ] }
+);
+assert.deepStrictEqual(filled.jobs.map((job) => job.sourceArticle), ["037008190", "017046930"]);
+assert.strictEqual(filled.jobs[1].name, "Courtesy check");
+const sameArticle = logic.mergeReaderResults(
+  { jobs: [{ name: "Front diff service", tenths: 7, sourceArticle: "077006635" }] },
+  { jobs: [
+    { name: "Front diff service", tenths: 7, sourceArticle: "077006635" },
+    { name: "Rear diff service", tenths: 7, sourceArticle: "077006635" }
+  ] }
+);
+assert.deepStrictEqual(sameArticle.jobs.map((job) => job.name), ["Front diff service", "Rear diff service"]);
 assert.match(app, /Couldn't read that, try again closer and flatter/);
 assert.match(app, /text: "Delete ticket"/);
 assert.match(app, /api\.deleteTicket\(ticket\.id\)/);
@@ -1420,7 +1478,8 @@ assert.equal(visionRead.vehicle, "2022 Toyota Highlander Hybrid Platinum");
 assert.deepStrictEqual(visionRead.jobs.map((job) => [job.name, job.tenths, job.sourceArticle]), [
   ["Alignment recheck", 8, "087022837"],
   ["Set ea", 32, "327003211"],
-  ["Spark plugs", 18, "187042455"]
+  ["Spark plugs", 18, "187042455"],
+  ["Alignment", 8, "087001111"]
 ]);
 const readerSource = fs.readFileSync(path.join(root, "supabase/functions/read-ticket/index.ts"), "utf8");
 assert.match(readerSource, /VISION_API_KEY/);
@@ -1430,6 +1489,7 @@ assert.match(readerSource, /35TS/);
 assert.match(readerSource, /Ignore them/);
 assert.match(readerSource, /127004578/);
 assert.match(readerSource, /Do not add Courtesy check/);
+assert.match(readerSource, /Self-check/);
 assert.match(readerSource, /\^\\d\{9\}\$/);
 assert.doesNotMatch(readerSource, /temperature/);
 assert.doesNotMatch(readerSource, /console\.log\([^)]*image/);
@@ -1541,9 +1601,12 @@ const highlanderFuzzy = logic.parseVehicleDetails([
 ].join("\n"));
 assert.strictEqual(highlanderFuzzy.vehicle, "2022 Toyota Highlander Hybrid Platinum");
 assert.strictEqual(highlanderFuzzy.confident, true);
-assert.match(app, /photoReview/);
-assert.match(app, /Check this line/);
-assert.match(app, /showReadingReview/);
+assert.match(app, /savePhotoTicket\(parsed\)/);
+assert.match(app, /class: "read-banner"/);
+assert.match(app, /clearReadJob/);
+assert.ok(emptyDraft.banners.includes("No jobs were read."));
+assert.match(styles, /\.read-banner/);
+assert.match(styles, /\.job\.is-uncertain/);
 assert.match(styles, /\.edit-job\.is-uncertain/);
 
 console.log("All logic tests passed");

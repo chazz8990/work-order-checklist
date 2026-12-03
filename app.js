@@ -162,7 +162,7 @@
       ticket.checkHours = Boolean(ticket.checkHours) || uncertainMarks.checks.has(ticket.id);
       for (const job of ticket.jobs) {
         if (overrides.has(job.id)) job.checked = overrides.get(job.id);
-        job.uncertainHours = Boolean(job.uncertainHours) || uncertainMarks.hours.has(job.id);
+        job.uncertainHours = Boolean(job.uncertainHours) || uncertainMarks.hours.has(job.id) || readFlags(ticket.id).jobs.indexOf(job.id) >= 0;
         const source = scanSources.get(job.id);
         if (source) {
           job.sourceHeader = source.header;
@@ -529,6 +529,18 @@
           rti_at: input.rtiAt || null
         });
         if (ticketError) throw asError(ticketError);
+
+        if (!input.jobs.length) {
+          return normalizeTicket({
+            id: input.id,
+            ticket_date: input.date,
+            vehicle: input.vehicle,
+            completed_at: input.completedAt || null,
+            paused_at: null,
+            rti_at: input.rtiAt || null,
+            ticket_jobs: []
+          });
+        }
 
         const rows = input.jobs.map((job, position) => {
           const row = {
@@ -2295,8 +2307,7 @@
             name: job.name
           });
         }
-        uncertainMarks.hours.delete(job.id);
-        job.uncertainHours = false;
+        clearReadJob(ticket, job);
         restore();
       } catch (error) {
         closed = false;
@@ -2378,6 +2389,7 @@
             name: name
           });
         }
+        clearReadJob(ticket, job);
         restore();
       } catch (error) {
         closed = false;
@@ -2940,7 +2952,7 @@
   function vehicleTitle(ticket) {
     const title = el("button", {
       type: "button",
-      class: "vehicle-title",
+      class: "vehicle-title" + (ticket.vehicleUncertain ? " is-uncertain" : ""),
       text: ticket.vehicle,
       "aria-label": "Edit vehicle"
     });
@@ -3030,8 +3042,9 @@
     const done = Logic.doneTenths(ticket);
     const rows = Logic.checklistOrder(ticket.jobs).map((job) => {
       const box = el("input", { type: "checkbox", checked: job.checked });
+      const uncertain = Boolean(job.uncertainHours);
       const row = el("div", {
-        class: job.checked ? "job is-checked" : "job",
+        class: (job.checked ? "job is-checked" : "job") + (uncertain ? " is-uncertain" : ""),
         "data-job-id": job.id
       }, [
         el("label", { class: "job-check" }, [
@@ -3060,7 +3073,17 @@
               stopToggle(event);
               removeJob(ticket, job);
             }
-          })
+          }),
+          uncertain ? el("button", {
+            type: "button",
+            class: "button-small",
+            text: "OK",
+            onclick: (event) => {
+              stopToggle(event);
+              clearReadJob(ticket, job);
+              render();
+            }
+          }) : null
         ])
       ]);
       box.addEventListener("change", () => {
@@ -3154,9 +3177,23 @@
       ]),
       el("div", { class: "summary-track" }, [fill])
     ]);
+    const flags = readFlags(ticket.id);
+    const banners = (flags.banners || []).map((text) => el("div", { class: "read-banner" }, [
+      el("p", { text: text }),
+      el("button", {
+        type: "button",
+        class: "button-small",
+        text: "OK",
+        onclick: () => {
+          clearReadBanners(ticket);
+          render();
+        }
+      })
+    ]));
     return [
       el("p", { class: "back" }, [el("a", { href: "#", text: "All tickets" })]),
       vehicleTitle(ticket),
+      ...banners,
       el("p", { class: "ticket-date" }, [dateTap(ticket)]),
       summary,
       ticket.checkHours ? el("p", { class: "uncertain-note", text: "Check the hours" }) : null,
@@ -3892,26 +3929,36 @@
     const base = String(cfg.SUPABASE_URL || "").trim().replace(/\/$/, "");
     if (!token || !base) return null;
     const image = await blobToBase64(file);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 20000);
+    async function once() {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 45000);
+      try {
+        return await fetch(base + "/functions/v1/read-ticket", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + token,
+            apikey: String(cfg.SUPABASE_ANON_KEY || ""),
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ image: image }),
+          signal: controller.signal
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
     let response;
     try {
-      response = await fetch(base + "/functions/v1/read-ticket", {
-        method: "POST",
-        headers: {
-          Authorization: "Bearer " + token,
-          apikey: String(cfg.SUPABASE_ANON_KEY || ""),
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ image: image }),
-        signal: controller.signal
-      });
+      response = await once();
+      if (!response.ok) response = await once();
     } catch (error) {
-      return null;
-    } finally {
-      clearTimeout(timer);
+      try {
+        response = await once();
+      } catch (again) {
+        return null;
+      }
     }
-    if (!response.ok) return null;
+    if (!response || !response.ok) return null;
     try {
       const payload = await response.json();
       return Logic.visionToParsed(payload);
@@ -3938,14 +3985,13 @@
           vision = null;
         }
       }
-      if (vision && (vision.jobs || []).some((job) => job && job.tenths > 0)) {
-        usedGoogle = true;
-        parts.push(vision);
-        continue;
-      }
-      usedPhone = true;
       const local = await readWorkOrderPhotos([file], function () {});
-      parts.push(local);
+      const combined = Logic.mergeReaderResults(vision, local);
+      if (vision && (vision.jobs || []).length) usedGoogle = true;
+      if (!vision || (local.jobs || []).some((job) => job && job.sourceArticle && !(vision.jobs || []).some((item) => item && item.sourceArticle === job.sourceArticle))) {
+        usedPhone = true;
+      }
+      parts.push(combined);
     }
     const merged = Logic.mergeWorkOrders(parts);
     privacyPreviewUrls = previews.slice();
@@ -4160,6 +4206,7 @@
             ? "Read on this phone"
             : "Read by Google and this phone"
       }) : null,
+      review && review.pageWarning ? el("p", { class: "uncertain-note", text: review.pageWarning }) : null,
       el("button", {
         type: "button",
         class: "button-small",
@@ -4917,18 +4964,13 @@
         const percent = Math.round((update.progress || 0) * 100);
         setStatus("Reading photo " + current + " of " + count + "… " + percent + "%");
       });
-      const readable = (parsed.jobs || []).some((job) => job && job.tenths > 0);
-      if (!readable) {
-        releasePrivacySources();
-        photoReadFailed(ticket);
-        return;
-      }
       if (ticket) {
         releasePrivacySources();
         await mergePhotoIntoTicket(ticket, parsed);
         return;
       }
-      await openPhotoReview(parsed);
+      releasePrivacySources();
+      await savePhotoTicket(parsed);
     } catch (error) {
       releasePrivacySources();
       state.saving = false;
@@ -4936,6 +4978,46 @@
       setError(error.message || "Could not read the photo. Retake it, or add the ticket yourself.");
       render();
     }
+  }
+
+  function flagStorageKey(ticketId) {
+    return "work-order-read-flags:" + ticketId;
+  }
+
+  function rememberReadFlags(ticketId, flags) {
+    try {
+      localStorage.setItem(flagStorageKey(ticketId), JSON.stringify({
+        banners: flags.banners || [],
+        jobs: flags.jobs || []
+      }));
+    } catch (error) { /* storage can be blocked */ }
+  }
+
+  function readFlags(ticketId) {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(flagStorageKey(ticketId)) || "");
+      if (!parsed || typeof parsed !== "object") return { banners: [], jobs: [] };
+      return {
+        banners: Array.isArray(parsed.banners) ? parsed.banners.filter(Boolean) : [],
+        jobs: Array.isArray(parsed.jobs) ? parsed.jobs : []
+      };
+    } catch (error) {
+      return { banners: [], jobs: [] };
+    }
+  }
+
+  function clearReadJob(ticket, job) {
+    uncertainMarks.hours.delete(job.id);
+    job.uncertainHours = false;
+    const flags = readFlags(ticket.id);
+    flags.jobs = flags.jobs.filter((id) => id !== job.id);
+    rememberReadFlags(ticket.id, flags);
+  }
+
+  function clearReadBanners(ticket) {
+    const flags = readFlags(ticket.id);
+    flags.banners = [];
+    rememberReadFlags(ticket.id, flags);
   }
 
   function showReadingReview(draft) {
@@ -4993,6 +5075,10 @@
       job.sourceTenths = source.sourceTenths;
       rememberScan(job);
       if (job.uncertainHours) uncertainMarks.hours.add(job.id);
+    });
+    rememberReadFlags(created.id, {
+      banners: draft.banners || [],
+      jobs: created.jobs.filter((job) => job.uncertainHours).map((job) => job.id)
     });
     noteLocalEdit();
     state.tickets = [created, ...state.tickets.filter((item) => item.id !== created.id)];

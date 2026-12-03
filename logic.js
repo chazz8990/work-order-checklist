@@ -1203,11 +1203,19 @@
   }
 
   function vehicleFromLine(line) {
-    const match = line.match(/\b((?:19|20)\d{2})\s+([A-Za-z][A-Za-z.+-]*(?:\s+[A-Za-z][A-Za-z.+-]*){1,6})\b/);
-    if (!match || /\d/.test(match[2])) return "";
-    const named = match[1] + " " + titleCaseWords(match[2]);
-    if (!matchMake(named.split(/\s+/).slice(1))) return "";
-    return named;
+    const match = String(line || "").match(/\b((?:19|20)\d{2})\b\s+(.+)$/);
+    if (!match) return "";
+    const tokens = [];
+    for (const token of match[2].split(/\s+/)) {
+      if (!token) continue;
+      if (tokens.length >= 6) break;
+      if (/^\d{5,}$/.test(token) || /^\d+\.\d+/.test(token)) break;
+      if (/^(?:description|article|technician|tech|page|vin|lic|mileage|frh|hours|qty)$/i.test(token)) break;
+      tokens.push(token);
+    }
+    const words = tokens.map(titleModel).filter(Boolean);
+    if (!matchMake(words)) return "";
+    return match[1] + " " + words.join(" ");
   }
 
   const VEHICLE_MAKES = [
@@ -1976,6 +1984,8 @@
     let pastFooter = false;
     let inCustomer = false;
     let inOrderNotes = false;
+    let page = null;
+    let pages = null;
     function uncertain(named, tenths, digitsConfidence, lineScore) {
       const courtesy = named.name === "Courtesy check";
       const readScore = lowerScore(sectionConfidence, lineScore);
@@ -1993,6 +2003,15 @@
       const indent = (String(raw).match(/^[ \t]*/) || [""])[0].length;
       const line = String(raw).trim();
       if (!line) return;
+      const labeledPage = String(line).match(/\bpage\s+(\d+)\s+of\s+(\d+)\b/i);
+      if (labeledPage && !page) {
+        const foundPage = Number(labeledPage[1]);
+        const foundPages = Number(labeledPage[2]);
+        if (foundPage > 0 && foundPages > 0 && foundPage <= foundPages) {
+          page = foundPage;
+          pages = foundPages;
+        }
+      }
       if (pastFooter || isTicketFooter(line)) {
         pastFooter = true;
         return;
@@ -2084,7 +2103,7 @@
           partLines.push(line);
           return;
         }
-        if (!note && isFlushJobHeader(line) && !/FRH[\s\S]{0,12}HOURS/i.test(line) && !(headerLocked && isCarCareHeader(heading) && isRotationNote(line))) {
+        if (!note && isFlushJobHeader(line) && !/FRH[\s\S]{0,12}HOURS/i.test(line) && !(headerLocked && sameFrhSection(heading, line)) && !(headerLocked && isCarCareHeader(heading) && isRotationNote(line))) {
           if (heading && sectionTenths > 0) {
             const named = frhRotationName(nameFromHeader(heading, [], heading, sectionArticle, nameRules), partLines.concat(heading));
             if (named.name) {
@@ -2242,7 +2261,24 @@
       vehicle = year + " " + titleCaseWords(make + " " + model);
       vehicleConfident = true;
     }
-    return { vehicle, vehicleConfident, date, jobs: dedupeJobs(jobs) };
+    return { vehicle, vehicleConfident, date, page, pages, jobs: dedupeJobs(jobs) };
+  }
+
+  function missingPagesWarning(sheets) {
+    const list = (sheets || []).filter((sheet) => sheet && sheet.page && sheet.pages);
+    if (!list.length) return "";
+    const total = list.reduce((max, sheet) => Math.max(max, sheet.pages), 0);
+    if (total < 2) return "";
+    const have = new Set(list.map((sheet) => sheet.page));
+    const missing = [];
+    for (let number = 1; number <= total; number += 1) {
+      if (!have.has(number)) missing.push(number);
+    }
+    if (!missing.length) return "";
+    if (list.length === 1) {
+      return "This is page " + list[0].page + " of " + list[0].pages + ". Another page was not included.";
+    }
+    return "Missing page " + missing.join(" and ") + " of " + total + ".";
   }
 
   function redactionBoxes(words, width, height) {
@@ -2341,7 +2377,6 @@
     if (/^\d{9}$/.test(article) && !article.startsWith("00")) {
       const expected = Number(article.slice(0, 2)) / 10;
       if (!(expected > 0)) return null;
-      if (Number.isFinite(numeric) && numeric > 0 && Math.abs(numeric - expected) > 0.05) return null;
       return expected;
     }
     if (/^\d{7}$/.test(article)) {
@@ -2376,6 +2411,14 @@
       else if (!known && (/\bCVI\b/.test(upper) || /COMPLETE\s+VEHICLE\s+INSPECTION/.test(upper))) mapped = "CVI";
       else if (!known && /CAR\s+CARE/.test(upper)) mapped = "Car care package w/ rotate";
       else if (!known && /COURTESY/.test(upper)) mapped = "Courtesy check";
+      if (mapped === name) {
+        const letters = name.replace(/[^A-Za-z]/g, "");
+        const uppers = letters.split("").filter((ch) => ch === ch.toUpperCase() && ch !== ch.toLowerCase()).length;
+        if (letters.length >= 3 && uppers / letters.length >= 0.7) {
+          const shop = normalizeJobName(name, friendlyJobName(name, ""), name, article, name);
+          if (shop && shop.name) mapped = shop.name;
+        }
+      }
       const tenths = Math.round(hours * 10);
       jobs.push({
         name: mapped,
@@ -2388,10 +2431,15 @@
       });
     });
     const vehicle = cleanText(payload && payload.vehicle);
+    const info = payload && payload.pageInfo;
+    const page = Number(info && info.page);
+    const pages = Number(info && info.pages);
     return {
       vehicle: vehicle,
       vehicleConfident: Boolean(vehicle),
       date: null,
+      page: Number.isInteger(page) && page > 0 ? page : null,
+      pages: Number.isInteger(pages) && pages > 0 ? pages : null,
       jobs: dedupeJobs(jobs)
     };
   }
@@ -2492,27 +2540,33 @@
 
   function ticketDraftFromReading(parsed, today) {
     const jobs = ((parsed && parsed.jobs) || []).filter((job) => job && job.tenths > 0 && cleanText(job.name));
-    if (!jobs.length) return null;
     const checkHours = hoursLookWrong(jobs);
-    let date = parsed.date;
+    let date = parsed && parsed.date;
     if (!parseCivilDate(date) || isFutureCivilDate(date)) date = today;
     if (!parseCivilDate(date)) return null;
-    let vehicle = cleanText(parsed.vehicle);
-    let vehicleUncertain = parsed.vehicleConfident === false;
+    let vehicle = cleanText(parsed && parsed.vehicle);
+    let vehicleUncertain = !parsed || parsed.vehicleConfident === false;
     if (!vehicle) {
       vehicle = "Unknown vehicle";
       vehicleUncertain = true;
     }
+    const banners = [];
+    if (parsed && cleanText(parsed.pageWarning)) banners.push(cleanText(parsed.pageWarning));
+    if (!jobs.length) banners.push("No jobs were read.");
+    const bigJob = jobs.some((job) => job.tenths > 60);
+    if (checkHours && !bigJob) banners.push("Check the hours.");
     return {
       date: date,
       vehicle: vehicle,
       vehicleUncertain: vehicleUncertain,
       checkHours: checkHours,
+      pageWarning: cleanText(parsed && parsed.pageWarning),
+      banners: banners,
       jobs: jobs.slice(0, 50).map((job) => ({
         name: job.name,
         tenths: job.tenths,
         fluids: cleanFluids(job.fluids),
-        uncertainHours: Boolean(job.lowConfidence) || checkHours || job.tenths > 60,
+        uncertainHours: Boolean(job.lowConfidence) || job.tenths > 60,
         sourceHeader: job.sourceHeader || "",
         sourceArticle: job.sourceArticle || "",
         sourceTenths: job.sourceTenths
@@ -2525,15 +2579,57 @@
     let vehicleConfident = false;
     let date = null;
     const jobs = [];
+    const sheets = [];
     (parts || []).forEach((part) => {
       if (part && part.vehicle && (!vehicle || (part.vehicleConfident && !vehicleConfident))) {
         vehicle = part.vehicle;
         vehicleConfident = Boolean(part.vehicleConfident);
       }
       if (!date && part && part.date) date = part.date;
+      if (part && part.page && part.pages) sheets.push({ page: part.page, pages: part.pages });
       ((part && part.jobs) || []).forEach((job) => jobs.push(job));
     });
-    return { vehicle, vehicleConfident, date, jobs };
+    return { vehicle, vehicleConfident, date, jobs, pageWarning: missingPagesWarning(sheets) };
+  }
+
+  // Keep the phone's paper order. Use the Google job when it read the same
+  // article, and keep a phone job the Google read skipped.
+  function mergeReaderResults(vision, local) {
+    const seen = vision && Array.isArray(vision.jobs) ? vision : null;
+    const phone = local && Array.isArray(local.jobs) ? local : null;
+    if (!seen) return phone || { jobs: [] };
+    if (!phone) return seen;
+    const byArticle = new Map();
+    seen.jobs.forEach((job) => {
+      if (!job || !job.sourceArticle) return;
+      const key = String(job.sourceArticle);
+      if (!byArticle.has(key)) byArticle.set(key, []);
+      byArticle.get(key).push(job);
+    });
+    const jobs = [];
+    phone.jobs.forEach((job) => {
+      if (!job) return;
+      const article = job.sourceArticle ? String(job.sourceArticle) : "";
+      const pool = article ? byArticle.get(article) : null;
+      const match = pool && pool.find((item) => !item.taken);
+      if (match) match.taken = true;
+      jobs.push(match || job);
+    });
+    seen.jobs.forEach((job) => {
+      if (!job || job.taken) return;
+      if (!job.sourceArticle) return;
+      jobs.push(job);
+    });
+    return {
+      vehicle: seen.vehicle || phone.vehicle || "",
+      vehicleConfident: seen.vehicle ? seen.vehicleConfident : phone.vehicleConfident,
+      date: seen.date || phone.date || null,
+      page: seen.page || phone.page || null,
+      pages: seen.pages || phone.pages || null,
+      pageWarning: seen.pageWarning || phone.pageWarning || "",
+      reader: seen.jobs.length && phone.jobs.length ? "Google and this phone" : (seen.jobs.length ? "Google" : "This phone"),
+      jobs: jobs
+    };
   }
 
   return {
@@ -2613,6 +2709,7 @@
     ALIGNMENT_CHECK_NAME,
     ALIGNMENT_SOLD_NAME,
     mergeWorkOrders,
+    mergeReaderResults,
     ticketDraftFromReading,
     headerKey,
     applyJobNameRule,

@@ -26,8 +26,20 @@ const PROMPT = [
   "ORDER NOTES, suggested services, and codes are not jobs.",
   "The job name comes from the bold section header or from the labor line. Keep a specific line name such as TPMS valve service kit labor, Tire installation, or Standard wheel alignment. Use these names when they match: Diagnostic service (engine analysis) for computerized engine analysis, Courtesy check, Engine sensors for an oil-pressure sender or switch, Belts for a drive belt, Battery replacement, Dexos oil change for a premium or dexos oil change, Tire rotation w/ lifetime balance recheck, Alignment recheck, Alignment check, Alignment, Tire rotation, CVI, Car care package w/ rotate.",
   "hours and frh must be the same number, taken only from the 9-digit article prefix or from the FRH Hours column. If you cannot see that number, omit the job.",
-  "pageInfo is the printed page number and page count. Use null when they are not visible.",
-  'Return JSON only: {"vehicle":"","jobs":[{"name":"","hours":0,"frh":0,"article":""}],"pageInfo":{"page":null,"pages":null}}'
+  "articles is every article number printed on the page, in paper order, including parts and lines that start with 00. Every 9-digit article whose first two digits are not 00 must also appear as its own job. Do not skip one because the line above it was read.",
+  "Read the page all the way to the bottom. A ticket often has many sections. Do not stop after the first jobs.",
+  "Keep the jobs in paper order, top to bottom.",
+  "pageInfo is the printed page number and page count, such as Page 1 of 2. Use null when they are not visible.",
+  'Return JSON only: {"vehicle":"","articles":[""],"jobs":[{"name":"","hours":0,"frh":0,"article":""}],"pageInfo":{"page":null,"pages":null}}'
+].join(" ");
+
+const CHECK = [
+  "Self-check. Read the same page again.",
+  "The first read missed labor articles. Each missing article below is its own job.",
+  "For a 9-digit article that does not start with 00, hours are the first two digits divided by 10.",
+  "For a 7-digit WO REVISION article, hours are the FRH Hours number on that line, and only when the line is labor (TS), not a part (TN).",
+  "Do not use Qty or dollar columns as hours. Do not drop a labor article. Keep paper order and include the jobs already found.",
+  "Return the same JSON shape, with every labor article present in jobs."
 ].join(" ");
 
 function json(status: number, body: unknown): Response {
@@ -99,7 +111,6 @@ function jobHours(job: { hours?: unknown; frh?: unknown }, article: string): num
   if (/^\d{9}$/.test(article) && !article.startsWith("00")) {
     const expected = Number(article.slice(0, 2)) / 10;
     if (!(expected > 0)) return null;
-    if (Number.isFinite(numeric) && numeric > 0 && Math.abs(numeric - expected) > 0.05) return null;
     return expected;
   }
   if (/^\d{7}$/.test(article)) {
@@ -126,6 +137,22 @@ function validateJobs(list: unknown): Array<{ name: string; hours: number; frh: 
   return jobs;
 }
 
+function articleList(value: unknown): string[] {
+  const rows = Array.isArray(value) ? value : [];
+  const found: string[] = [];
+  rows.forEach((item) => {
+    const digits = String(item || "").replace(/\D/g, "");
+    if (!/^\d{7}$/.test(digits) && !/^\d{9}$/.test(digits)) return;
+    if (!found.includes(digits)) found.push(digits);
+  });
+  return found;
+}
+
+function missingLabor(articles: string[], jobs: Array<{ article: string }>): string[] {
+  const have = new Set(jobs.map((job) => job.article));
+  return articles.filter((article) => /^\d{9}$/.test(article) && !article.startsWith("00") && !have.has(article));
+}
+
 function pageInfo(value: unknown): { page: number | null; pages: number | null } {
   const info = value && typeof value === "object" ? value as { page?: unknown; pages?: unknown } : {};
   const page = Number(info.page);
@@ -134,6 +161,21 @@ function pageInfo(value: unknown): { page: number | null; pages: number | null }
     page: Number.isInteger(page) && page > 0 ? page : null,
     pages: Number.isInteger(pages) && pages > 0 ? pages : null
   };
+}
+
+function readModelText(payload: { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }): string {
+  const parts = payload && payload.candidates && payload.candidates[0] && payload.candidates[0].content
+    ? payload.candidates[0].content.parts
+    : [];
+  return (parts || []).map((part) => part && part.text || "").join("");
+}
+
+function parseModelJson(text: string): { vehicle?: unknown; articles?: unknown; jobs?: unknown; pageInfo?: unknown } | null {
+  try {
+    return JSON.parse(text.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim());
+  } catch (_error) {
+    return null;
+  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -155,51 +197,63 @@ Deno.serve(async (req: Request) => {
   if (!image || image.length > 6000000) return json(413, { error: "image_size" });
 
   const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + encodeURIComponent(key);
-  let response: Response;
-  try {
-    response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{
-          role: "user",
-          parts: [
-            { text: PROMPT },
-            { inlineData: { mimeType: "image/jpeg", data: image } }
-          ]
-        }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          thinkingConfig: { thinkingLevel: "MINIMAL" }
-        }
-      })
-    });
-  } catch (_error) {
-    return json(502, { error: "vision_failed" });
-  }
-  if (!response.ok) return json(502, { error: "vision_failed" });
-
-  let text = "";
-  try {
-    const payload = await response.json();
-    const parts = payload && payload.candidates && payload.candidates[0] && payload.candidates[0].content
-      ? payload.candidates[0].content.parts
-      : [];
-    text = (parts || []).map((part: { text?: string }) => part && part.text || "").join("");
-  } catch (_error) {
-    return json(502, { error: "vision_failed" });
+  async function ask(text: string): Promise<{ vehicle?: unknown; articles?: unknown; jobs?: unknown; pageInfo?: unknown } | null> {
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{
+            role: "user",
+            parts: [
+              { text: text },
+              { inlineData: { mimeType: "image/jpeg", data: image } }
+            ]
+          }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            thinkingConfig: { thinkingLevel: "MINIMAL" }
+          }
+        })
+      });
+    } catch (_error) {
+      return null;
+    }
+    if (!response.ok) return null;
+    try {
+      const payload = await response.json();
+      return parseModelJson(readModelText(payload));
+    } catch (_error) {
+      return null;
+    }
   }
 
-  let parsed: { vehicle?: unknown; jobs?: unknown; pageInfo?: unknown };
-  try {
-    parsed = JSON.parse(text.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim());
-  } catch (_error) {
-    return json(502, { error: "vision_failed" });
+  let parsed = await ask(PROMPT);
+  if (!parsed) parsed = await ask(PROMPT);
+  if (!parsed) return json(502, { error: "vision_failed" });
+
+  let jobs = validateJobs(parsed.jobs);
+  const articles = articleList(parsed.articles);
+  const missing = missingLabor(articles, jobs);
+  if (missing.length) {
+    const again = await ask(CHECK + " Missing labor articles: " + missing.join(", ") + ".");
+    const recovered = again ? validateJobs(again.jobs) : [];
+    if (recovered.length) {
+      const have = new Set(jobs.map((job) => job.article));
+      recovered.forEach((job) => {
+        if (have.has(job.article)) return;
+        jobs.push(job);
+        have.add(job.article);
+      });
+      if (again && again.vehicle) parsed.vehicle = again.vehicle;
+      if (again && again.pageInfo) parsed.pageInfo = again.pageInfo;
+    }
   }
 
   return json(200, {
     vehicle: cleanVehicle(String(parsed.vehicle || "")),
-    jobs: validateJobs(parsed.jobs),
+    jobs: jobs,
     pageInfo: pageInfo(parsed.pageInfo)
   });
 });
