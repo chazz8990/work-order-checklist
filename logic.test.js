@@ -754,6 +754,17 @@ const fitted = logic.privacyFit(1000, 1000, fitWords, fitRules, { width: 0.55, h
 assert.strictEqual(fitted.detected, "both");
 assert.ok(fitted.width > 0.5 && fitted.width < 0.6);
 assert.ok(fitted.height > 0.33 && fitted.height < 0.38);
+const phoneAboveRule = fitWords.concat([
+  { text: "(555)", x0: 36, y0: 300, x1: 100, y1: 328 },
+  { text: "010-0199", x0: 108, y0: 300, x1: 230, y1: 334 }
+]);
+const phoneFit = logic.privacyFit(1000, 1000, phoneAboveRule, [{ y: 336, y1: 346, span: 0.94 }], { width: 0.55, height: 0.28 });
+assert.strictEqual(phoneFit.detected, "both");
+assert.ok(phoneFit.height * 1000 >= 346 + 8);
+assert.ok(phoneFit.height * 1000 > 334);
+const phoneOnly = logic.privacyFit(1000, 1000, phoneAboveRule, [], { width: 0.55, height: 0.28 });
+assert.strictEqual(phoneOnly.detected, "beach");
+assert.ok(phoneOnly.height * 1000 >= 334 + 20);
 const ruleOnly = logic.privacyFit(1000, 1000, [{ text: "Description", x0: 40, y0: 360, x1: 180, y1: 384 }], fitRules, { width: 0.5, height: 0.28 });
 assert.strictEqual(ruleOnly.detected, "rule");
 assert.ok(ruleOnly.width >= 0.55);
@@ -767,7 +778,7 @@ for (let x = 0; x < 40; x += 1) {
   pixels[i] = 0; pixels[i + 1] = 0; pixels[i + 2] = 0; pixels[i + 3] = 255;
 }
 const scanned = logic.privacyRulesFromPixels(pixels, 40, 80);
-assert.ok(scanned.some((rule) => rule.y >= 48 && rule.y <= 52 && rule.span >= 0.9));
+assert.ok(scanned.some((rule) => rule.y <= 50 && rule.y1 >= 50 && rule.span >= 0.9));
 assert.doesNotMatch(app, /Shrink privacy block/);
 assert.doesNotMatch(app, /Grow privacy block/);
 assert.match(app, /detectPrivacyFit/);
