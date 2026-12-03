@@ -909,7 +909,7 @@
       }));
       menuItems.push(account);
     }
-    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(75) }));
+    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(76) }));
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
       el("a", { class: "brand", href: "#", "aria-label": "Flagged time" }, [
@@ -4889,7 +4889,7 @@
     try {
       const fit = await detectPrivacyFit(source);
       privacyLive = fit && fit.detected && fit.detected !== "none" ? fit : null;
-      if (privacyLive && (privacyLive.x || 0) < 0.03 && (privacyLive.y || 0) < 0.03) savePrivacyFractions(privacyLive);
+      if (privacyLive && !privacyLive.uncertain && (privacyLive.x || 0) < 0.03 && (privacyLive.y || 0) < 0.03) savePrivacyFractions(privacyLive);
     } catch (error) {
       /* the remembered size still covers the corner */
     }
@@ -4960,6 +4960,7 @@
     if (state.privacyGate) {
       return el("div", { class: "page-sheet privacy-gate" }, [
         el("p", { text: "Customer area blocked" }),
+        privacyLive && privacyLive.uncertain ? el("p", { class: "read-banner", text: "Check the privacy box. The job header was not found, so it stays above the jobs." }) : null,
         el("div", { class: "privacy-body" }, [
           privacyPreview([state.privacyGate.previewUrl])
         ]),

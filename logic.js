@@ -2593,12 +2593,28 @@
       if (below.length) candidates = below;
     }
     if (!candidates.length) return null;
-    if (detailsBottom) {
-      candidates.sort((a, b) => a.y - b.y);
-      return candidates[0];
-    }
-    candidates.sort((a, b) => (b.y1 != null ? b.y1 : b.y) - (a.y1 != null ? a.y1 : a.y));
+    candidates.sort((a, b) => a.y - b.y);
+    if (headerTop != null) return candidates[candidates.length - 1];
     return candidates[0];
+  }
+
+  function privacyStop(lines, height) {
+    let header = null;
+    let job = null;
+    lines.forEach((line) => {
+      const text = line.words.map((word) => word.text).join(" ");
+      const digits = text.replace(/\D/g, "");
+      const finePrint = /\b(charge|represents)\b/i.test(text);
+      line.words.forEach((word) => {
+        const headerWord = privacyWordClose(word.text, "DESCRIPTION") || privacyWordClose(word.text, "ARTICLE");
+        const jobWord = privacyWordClose(word.text, "ALIGNMENT") || privacyWordClose(word.text, "LIFETIME") || privacyWordClose(word.text, "RECHECK");
+        if (headerWord && word.y0 < height * 0.85 && (header == null || word.y0 < header)) header = word.y0;
+        if (jobWord && word.y0 < height * 0.92 && (job == null || word.y0 < job)) job = word.y0;
+      });
+      if (digits.length === 9 && digits.slice(0, 2) !== "00" && line.y0 < height * 0.92 && (job == null || line.y0 < job)) job = line.y0;
+      if (finePrint && line.y0 < height * 0.96 && (job == null || line.y0 < job)) job = line.y0;
+    });
+    return { header: header, job: job };
   }
 
   function privacyFit(width, height, words, rules, remembered) {
@@ -2636,42 +2652,51 @@
       right = Math.max(saved.width, 0.55) * w;
       bottom = ruleEdge + rulePad;
     } else {
-      const fractions = privacyFractions({
-        width: Math.max(saved.width, 0.62),
-        height: Math.max(saved.height, 0.4)
-      });
-      return { x: 0, y: 0, width: fractions.width, height: fractions.height, detected: "fallback" };
+      detected = "fallback";
+      right = saved.width * w;
+      bottom = saved.height * h;
     }
+    const stop = privacyStop(lines, h);
     const yLimit = headerTop != null ? headerTop : (rule ? Number(rule.y) : h * 0.45);
     const customerBottom = privacyCustomerBottom(lines, beach ? beach.x0 : right, yLimit);
     if (customerBottom) {
       bottom = Math.max(bottom, customerBottom + (rule ? Math.max(8, Math.round(h * 0.008)) : textPad));
     }
-    if (headerTop != null) bottom = Math.min(bottom, headerTop - capMargin);
+    const capY = stop.header != null ? stop.header : stop.job;
+    if (detected === "fallback" && stop.header != null) bottom = stop.header - capMargin;
+    if (capY != null) bottom = Math.min(bottom, capY - capMargin);
+    else if (detected === "fallback") bottom = Math.min(bottom, h * 0.22);
+    const uncertain = stop.header == null;
     let fractions = privacyFractions({ width: right / w, height: bottom / h });
     while (fractions.height * h < bottom - 0.5 && fractions.height < 0.46) {
       const next = privacyFractions({ width: fractions.width, height: fractions.height + 0.01 });
       if (headerTop != null && next.height * h >= headerTop - 0.5) break;
       fractions = next;
     }
-    if (headerTop != null && fractions.height * h >= headerTop - 0.5) {
+    if (capY != null && fractions.height * h >= capY - 0.5) {
       fractions = {
         width: fractions.width,
-        height: Math.floor(((headerTop - 1) / h) * 100) / 100
+        height: Math.max(0.04, Math.floor(((capY - 1) / h) * 100) / 100)
       };
+    }
+    if (uncertain && capY == null && fractions.height > 0.22) {
+      fractions = { width: fractions.width, height: 0.22 };
     }
     let originX = Math.max(0, corner.left - w * 0.015);
     let originY = Math.max(0, corner.top - h * 0.02);
     const inset = originX > w * 0.12 || originY > h * 0.12;
-    if (!inset) return { x: 0, y: 0, width: fractions.width, height: fractions.height, detected: detected };
-    const boxBottom = Math.min(bottom, headerTop != null ? headerTop - capMargin : bottom);
+    if (!inset) {
+      return { x: 0, y: 0, width: fractions.width, height: fractions.height, detected: detected, uncertain: uncertain };
+    }
+    const boxBottom = Math.min(bottom, capY != null ? capY - capMargin : bottom);
     const boxRight = right;
     return {
       x: Math.round((originX / w) * 1000) / 1000,
       y: Math.round((originY / h) * 1000) / 1000,
       width: Math.max(0.04, Math.round(((boxRight - originX) / w) * 1000) / 1000),
       height: Math.max(0.04, Math.round(((boxBottom - originY) / h) * 1000) / 1000),
-      detected: detected
+      detected: detected,
+      uncertain: uncertain
     };
   }
 
@@ -2838,6 +2863,16 @@
 
   function privacyPlace(saved) {
     const source = saved && typeof saved === "object" ? saved : {};
+    if (source.detected) {
+      const x = Number(source.x) > 0.02 && Number(source.x) < 1 ? Number(source.x) : 0;
+      const y = Number(source.y) > 0.02 && Number(source.y) < 1 ? Number(source.y) : 0;
+      return {
+        x: x,
+        y: y,
+        width: Math.min(1 - x, Math.max(0.04, Number(source.width) || 0.22)),
+        height: Math.min(1 - y, Math.max(0.04, Number(source.height) || 0.12))
+      };
+    }
     const x = Number(source.x) || 0;
     const y = Number(source.y) || 0;
     const fractionX = x > 0.02 && x < 1;
