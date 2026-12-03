@@ -3606,40 +3606,6 @@
     });
   }
 
-  function placePrivacyControls(fractions) {
-    const next = Logic.privacyFractions(fractions);
-    document.querySelectorAll(".privacy-handle").forEach((handle) => {
-      handle.style.left = (next.width * 100) + "%";
-      handle.style.top = (next.height * 100) + "%";
-    });
-  }
-
-  function repaintPrivacyPreviews(fractions) {
-    const images = document.querySelectorAll(".privacy-preview");
-    privacySources.forEach((source, index) => {
-      const image = images[index];
-      if (!image || !source || !source.width) return;
-      blockedPreviewUrl(source, fractions).then((url) => {
-        if (!url || !image.isConnected) {
-          if (url) URL.revokeObjectURL(url);
-          return;
-        }
-        const previous = image.src;
-        image.src = url;
-        if (previous.indexOf("blob:") === 0) URL.revokeObjectURL(previous);
-        if (state.privacyGate) state.privacyGate.previewUrl = url;
-        if (state.photoReview && state.photoReview.previews) state.photoReview.previews[index] = url;
-      });
-    });
-  }
-
-  function applyPrivacySize(fractions) {
-    const next = savePrivacyFractions(fractions);
-    placePrivacyControls(next);
-    repaintPrivacyPreviews(next);
-    return next;
-  }
-
   function privacyPreview(urls) {
     const wrap = el("div", { class: "privacy-previews" });
     const fractions = loadPrivacyFractions();
@@ -3650,43 +3616,57 @@
         src: url,
         alt: "Ticket photo with the customer area blocked"
       });
+      const box = el("div", { class: "privacy-box" }, [
+        el("span", { class: "privacy-label", text: "Blocked for privacy" })
+      ]);
       const handle = el("button", {
         type: "button",
         class: "privacy-handle",
         "aria-label": "Resize privacy block"
       });
-      handle.style.left = (fractions.width * 100) + "%";
-      handle.style.top = (fractions.height * 100) + "%";
+      box.style.width = (fractions.width * 100) + "%";
+      box.style.height = (fractions.height * 100) + "%";
+      box.append(handle);
       handle.addEventListener("pointerdown", (event) => {
+        if (event.button != null && event.button !== 0) return;
         event.preventDefault();
-        handle.setPointerCapture(event.pointerId);
+        try { handle.setPointerCapture(event.pointerId); } catch (error) { /* pointer capture is optional */ }
         const bounds = image.getBoundingClientRect();
         const start = loadPrivacyFractions();
         const originX = event.clientX;
         const originY = event.clientY;
-        function nextFrom(ev) {
+        let latest = start;
+        let frameId = 0;
+        function fractionsFrom(ev) {
           return Logic.privacyFractions({
             width: start.width + (ev.clientX - originX) / Math.max(1, bounds.width),
             height: start.height + (ev.clientY - originY) / Math.max(1, bounds.height)
           });
         }
+        function paint() {
+          frameId = 0;
+          box.style.width = (latest.width * 100) + "%";
+          box.style.height = (latest.height * 100) + "%";
+        }
         function move(ev) {
-          const next = nextFrom(ev);
-          placePrivacyControls(next);
-          repaintPrivacyPreviews(next);
+          latest = fractionsFrom(ev);
+          if (frameId) return;
+          frameId = requestAnimationFrame(paint);
         }
         function up(ev) {
           handle.removeEventListener("pointermove", move);
           handle.removeEventListener("pointerup", up);
           handle.removeEventListener("pointercancel", up);
+          if (frameId) cancelAnimationFrame(frameId);
           try { handle.releasePointerCapture(ev.pointerId); } catch (error) { /* already released */ }
-          applyPrivacySize(nextFrom(ev));
+          latest = savePrivacyFractions(fractionsFrom(ev));
+          paint();
         }
-        handle.addEventListener("pointermove", move);
-        handle.addEventListener("pointerup", up);
-        handle.addEventListener("pointercancel", up);
+        handle.addEventListener("pointermove", move, { passive: true });
+        handle.addEventListener("pointerup", up, { passive: true });
+        handle.addEventListener("pointercancel", up, { passive: true });
       });
-      frame.append(image, handle);
+      frame.append(image, box);
       wrap.append(frame);
     });
     wrap.append(el("p", {
@@ -4734,7 +4714,14 @@
     }
     releasePrivacySources();
     privacySources = [source];
-    const previewUrl = await blockedPreviewUrl(source, loadPrivacyFractions());
+    const previewUrl = await new Promise((resolve) => {
+      const copy = cloneCanvas(source);
+      copy.toBlob((blob) => {
+        copy.width = 0;
+        copy.height = 0;
+        resolve(blob ? URL.createObjectURL(blob) : "");
+      }, "image/jpeg", 0.85);
+    });
     if (!previewUrl) {
       source.width = 0;
       privacySources = [];
