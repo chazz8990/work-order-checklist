@@ -306,6 +306,13 @@ button {
   padding: 0.45rem 0.55rem 0.55rem;
 }
 
+.menu-version {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
 .menu-section {
   margin: 0 0 0.35rem;
   font-size: 0.68rem;
@@ -1423,6 +1430,7 @@ input.is-uncertain {
   color: #fff;
   touch-action: none;
   pointer-events: none;
+  transform-origin: 0 0;
 }
 .privacy-label {
   font-weight: 800;
@@ -1457,7 +1465,6 @@ input.is-uncertain {
   border-right: 2px solid #fff;
   border-bottom: 2px solid #fff;
   border-radius: 0 0 3px 0;
-  box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
   pointer-events: none;
 }
 .privacy-note { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.85rem; }
