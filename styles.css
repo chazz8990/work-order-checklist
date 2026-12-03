@@ -1430,12 +1430,25 @@ input.is-uncertain {
 .photo-progress { margin: 0.4rem 0 0; font-weight: 800; }
 
 .edit-job.is-uncertain,
-.job.is-uncertain {
+.job.is-uncertain,
+.read-banner,
+button.vehicle-title.is-uncertain {
   border-color: #8a5a00;
   background: #fff6df;
   box-shadow: inset 4px 0 0 #c47b00;
   border-radius: 10px;
 }
+.read-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0.35rem 0 0.6rem;
+  padding: 0.55rem 0.7rem;
+  box-shadow: none;
+  border: 2px solid #c47b00;
+}
+.read-banner p { margin: 0; color: #6a4300; font-weight: 800; }
 .edit-job.is-uncertain {
   padding: 0.45rem 3.2rem 0.45rem 0.55rem;
 }
