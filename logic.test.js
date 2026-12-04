@@ -180,14 +180,14 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261203l/);
-assert.match(index, /logic\.js\?v=20261203l/);
-assert.match(index, /app\.js\?v=20261203l/);
-assert.match(index, /styles\.css\?v=20261203l/);
-assert.match(index, /sw-register\.js\?v=20261203l/);
+assert.match(index, /config\.js\?v=20261204a/);
+assert.match(index, /logic\.js\?v=20261204a/);
+assert.match(index, /app\.js\?v=20261204a/);
+assert.match(index, /styles\.css\?v=20261204a/);
+assert.match(index, /sw-register\.js\?v=20261204a/);
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
 const swRegister = fs.readFileSync(path.join(root, "sw-register.js"), "utf8");
-assert.match(sw, /work-order-20261203l/);
+assert.match(sw, /work-order-20261204a/);
 assert.match(sw, /skipWaiting/);
 assert.match(sw, /clients\.claim/);
 assert.match(swRegister, /controllerchange/);
@@ -1877,5 +1877,172 @@ assert.ok(emptyDraft.banners.includes("No jobs were read."));
 assert.match(styles, /\.read-banner/);
 assert.match(styles, /\.job\.is-uncertain/);
 assert.match(styles, /\.edit-job\.is-uncertain/);
+
+
+// Telluride layout (synthetic): 9-digit labor articles mixed with 7-digit
+// parts, quart amounts, quantities, and dollars. Only the labor articles count.
+const telluride = fs.readFileSync(path.join(root, "fixtures/telluride-oil-change.txt"), "utf8");
+assert.match(telluride, /Alex Sample/);
+assert.match(telluride, /7034629 35 19 2\.10/);
+assert.match(telluride, /Page 1 of 2/);
+const tellurideRead = logic.parseWorkOrderText(telluride);
+assert.strictEqual(tellurideRead.vehicle, "2021 Kia Telluride SX");
+assert.deepStrictEqual(tellurideRead.jobs.map((job) => [job.name, logic.formatHours(job.tenths), job.sourceArticle]), [
+  ["Oil change", "0.3", "037003355"],
+  ["Tire rotation w/ balance", "0.5", "057072354"],
+  ["Alignment recheck", "0.8", "087022837"],
+  ["Vehicle inspection", "0.5", "057028789"]
+]);
+assert.strictEqual(tellurideRead.jobs.reduce((sum, job) => sum + job.tenths, 0), 21);
+assert.ok(tellurideRead.jobs.every((job) => !/^\d{7}$/.test(job.sourceArticle)));
+assert.strictEqual(tellurideRead.page, 1);
+assert.strictEqual(tellurideRead.pages, 2);
+const tellurideDraft = logic.ticketDraftFromReading(logic.mergeWorkOrders([tellurideRead]), "2026-12-04");
+assert.strictEqual(tellurideDraft.checkHours, false);
+assert.ok(tellurideDraft.pageWarning);
+assert.ok(tellurideDraft.jobs.every((job) => !job.uncertainHours));
+// What Google sends now: raw sections, with bogus numbers it might add.
+const tellurideSections = {
+  vehicle: "2021 Kia Telluride SX",
+  pageInfo: { page: 1, pages: 2 },
+  sections: [
+    { header: "FULL SYNTHETIC (NON-DEXOS) OIL CHANGE", hours: 19.7, lines: [
+      { text: "6.9 QTS. / ACEA A5 or above, SAE 5W-30 / See owner's manual for specific requirements", article: "" },
+      { text: "5W-30 PZL PLAT FULL SYN UP TO5 QTS", article: "7034628", id: "35", frh: "3.5", hours: 3.5 },
+      { text: "ADDITIONAL OIL REQUIRED - 1.9 QTS", article: "7034629", id: "35", frh: "1.9", hours: 1.9 },
+      { text: "PREMIUM OIL CHANGE LABOR", article: "037003355", id: "35", frh: "", hours: 6.01 },
+      { text: "OIL FILTER WASTE RECYCLING", article: "7075051", id: "35", frh: "3.5" },
+      { text: "CF8179 OIL FILTER", article: "7029769", id: "35", frh: "7.0" },
+      { text: "PRT-DISC $25 Off Full Synthetic Oil Change", article: "7001674", id: "35" },
+      { text: "LBR-DISC $25 Off Full Synthetic Oil Change", article: "007001674", id: "35", hours: 0.9 }
+    ] },
+    { header: "TIRE ROTATION W/ LIFETIME BALANCE RECHECK", lines: [
+      { text: "LIFETIME BALANCE RECHECK", article: "7072346", id: "35", frh: "3.5" },
+      { text: "TIRE ROTATION - NO CHARGE", article: "007001119", id: "35" },
+      { text: "LIFETIME BALANCE RECHECK LABOR", article: "057072354", id: "35", hours: 4 }
+    ] },
+    { header: "ALIGNMENTS", lines: [
+      { text: "LIFETIME WHEEL ALIGNMENT RECHECK", article: "087022837", id: "35" }
+    ] },
+    { header: "VEHICLE INSPECTION", lines: [
+      { text: "//NOISE FROM UNDER THE CAR. INSPECT//", article: "" },
+      { text: "Battery Test Results", article: "" },
+      { text: "VEHICLE INSPECTION", article: "057028789", id: "35", hours: 20.00 },
+      { text: "LBR-DISC 10% Off Service Discount", article: "007004302", id: "35" }
+    ] }
+  ]
+};
+const tellurideVision = logic.visionToParsed(tellurideSections);
+assert.deepStrictEqual(tellurideVision.jobs.map((job) => [job.name, logic.formatHours(job.tenths), job.lowConfidence]), [
+  ["Oil change", "0.3", false],
+  ["Tire rotation w/ lifetime balance recheck", "0.5", false],
+  ["Alignment recheck", "0.8", false],
+  ["Vehicle inspection", "0.5", false]
+]);
+assert.strictEqual(tellurideVision.jobs.reduce((sum, job) => sum + job.tenths, 0), 21);
+const tellurideBoth = logic.ticketDraftFromReading(logic.mergeWorkOrders([logic.mergeReaderResults(tellurideVision, tellurideRead)]), "2026-12-04");
+assert.deepStrictEqual(tellurideBoth.jobs.map((job) => [job.name, job.tenths]), [
+  ["Oil change", 3],
+  ["Tire rotation w/ lifetime balance recheck", 5],
+  ["Alignment recheck", 8],
+  ["Vehicle inspection", 5]
+]);
+assert.ok(tellurideBoth.pageWarning);
+// The bug as it came back: one job per part line, hours lifted from QTS,
+// Qty, and dollars on 7-digit articles. On a 9-digit page they are all dropped.
+const tellurideBug = logic.visionToParsed({
+  vehicle: "2021 Kia Telluride SX",
+  jobs: [
+    { name: "O S30 pzl plat full syn up TO5", hours: 3.5, frh: 3.5, article: "7034628" },
+    { name: "Oil change", hours: 1.9, frh: 1.9, article: "7034629" },
+    { name: "Oil change", hours: 0.3, article: "037003355" },
+    { name: "Oil change", hours: 3.5, frh: 3.5, article: "7075051" },
+    { name: "Oil change", hours: 7.0, frh: 7.0, article: "7029769" },
+    { name: "Tire rotation w/ balance", hours: 3.5, frh: 3.5, article: "7072346" },
+    { name: "LIFETIME BALANCE RECHECK LABOR", hours: 0.5, article: "057072354" },
+    { name: "Alignments", hours: 0.8, article: "087022837" },
+    { name: "Vehicle inspection", hours: 20.00, article: "057028789" }
+  ]
+});
+assert.strictEqual(tellurideBug.jobs.reduce((sum, job) => sum + job.tenths, 0), 21);
+assert.ok(tellurideBug.jobs.every((job) => /^\d{9}$/.test(job.sourceArticle)));
+// A 7-digit phone line never adds hours on a 9-digit page.
+const phonePart = logic.mergeReaderResults(tellurideVision, { jobs: [
+  { name: "Oil change", tenths: 35, sourceArticle: "7075051" },
+  { name: "Oil change", tenths: 3, sourceArticle: "037003355" }
+] });
+assert.strictEqual(phonePart.jobs.reduce((sum, job) => sum + job.tenths, 0), 21);
+// WO REVISION through the same sections path: FRH on TS lines only.
+const revisionSections = logic.visionToParsed({
+  vehicle: "2009 Chevrolet Silverado 1500 LT",
+  sections: [
+    { header: "DIAGNOSTIC SERVICE", lines: [{ text: "COMPUTERIZED ENGINE ANALYSIS", article: "7024546", id: "35TS", frh: "1.5" }] },
+    { header: "COURTESY CHECK", lines: [{ text: "Battery Test Results" }, { text: "COURTESY CHECK", article: "7046930", id: "75TS", frh: "0.1" }] },
+    { header: "DEXOS OIL CHANGE", lines: [
+      { text: "PREMIUM OIL CHANGE LABOR", article: "7003355", id: "35TS", frh: "0.3" },
+      { text: "5W-30 DEXOS OIL 1 QT", article: "7123456", id: "35TN", frh: "1" }
+    ] },
+    { header: "TIRE ROTATION W/ LIFETIME BALANCE RECHECK", lines: [
+      { text: "TIRE ROTATION - NO CHARGE" },
+      { text: "LIFETIME BALANCE RECHECK LABOR", article: "7072354", id: "35TS", frh: "0.5" }
+    ] },
+    { header: "ALIGNMENT RECHECK", lines: [
+      { text: "LIFETIME WHEEL ALIGNMENT RECHECK", article: "7022837", id: "35TS", frh: "0.8" },
+      { text: "LBR-DISC", article: "7001656", id: "35TN" }
+    ] },
+    { header: "ORDER NOTES", lines: [{ text: "BRAKE INSPECTION CODE 12", article: "7000012", id: "35TS", frh: "1.2" }] }
+  ]
+});
+assert.deepStrictEqual(revisionSections.jobs.map((job) => [job.name, job.tenths]), [
+  ["Diagnostic service (engine analysis)", 15],
+  ["Courtesy check", 1],
+  ["Dexos oil change", 3],
+  ["Tire rotation w/ lifetime balance recheck", 5],
+  ["Alignment recheck", 8]
+]);
+// A hard-to-read article is flagged yellow, never guessed silently.
+assert.deepStrictEqual(logic.articleKind("037003355"), { kind: "nine", digits: "037003355", ambiguous: false });
+assert.strictEqual(logic.articleKind("O37OO3355").ambiguous, true);
+assert.strictEqual(logic.articleKind("0?7003355").kind, "unclear");
+assert.strictEqual(logic.articleKind("03700335").kind, "unclear");
+const fuzzyArticle = logic.visionToParsed({ sections: [
+  { header: "OIL CHANGE", lines: [{ text: "PREMIUM OIL CHANGE LABOR", article: "O37OO3355" }] },
+  { header: "ALIGNMENTS", lines: [{ text: "LIFETIME WHEEL ALIGNMENT RECHECK", article: "0?7022837" }] },
+  { header: "VEHICLE INSPECTION", lines: [{ text: "VEHICLE INSPECTION", article: "057028789" }, { text: "FILTER", article: "70?9769" }] }
+] });
+assert.deepStrictEqual(fuzzyArticle.jobs.map((job) => [job.name, job.tenths, job.lowConfidence]), [
+  ["Dexos oil change", 3, true],
+  ["Vehicle inspection", 5, true]
+]);
+assert.strictEqual(fuzzyArticle.readWarnings.length, 1);
+assert.match(fuzzyArticle.readWarnings[0], /Alignments/);
+const fuzzyDraft = logic.ticketDraftFromReading(logic.mergeWorkOrders([fuzzyArticle]), "2026-12-04");
+assert.ok(fuzzyDraft.banners.some((text) => /hard to read/.test(text)));
+assert.ok(fuzzyDraft.jobs.every((job) => job.uncertainHours));
+// Sanity flags: a job over 4.0 hrs, or a ticket over 12.0 hrs, is yellow.
+const fourOh = logic.ticketDraftFromReading({ vehicle: "2020 Ford F-150 XL", jobs: [{ name: "Brakes", tenths: 40 }] }, "2026-12-04");
+assert.strictEqual(fourOh.checkHours, false);
+assert.strictEqual(fourOh.jobs[0].uncertainHours, false);
+const fourOne = logic.ticketDraftFromReading({ vehicle: "2020 Ford F-150 XL", jobs: [{ name: "Brakes", tenths: 41 }, { name: "Courtesy check", tenths: 1 }] }, "2026-12-04");
+assert.strictEqual(fourOne.checkHours, true);
+assert.deepStrictEqual(fourOne.jobs.map((job) => job.uncertainHours), [true, false]);
+assert.ok(fourOne.banners.includes("Check the hours."));
+const twelvePlus = logic.ticketDraftFromReading({ vehicle: "2020 Ford F-150 XL", jobs: [
+  { name: "Brakes", tenths: 40 }, { name: "Spark plugs", tenths: 40 }, { name: "Coolant flush", tenths: 30 }, { name: "Oil change", tenths: 11 }
+] }, "2026-12-04");
+assert.strictEqual(twelvePlus.checkHours, true);
+assert.ok(twelvePlus.jobs.every((job) => job.uncertainHours));
+const twelve = logic.ticketDraftFromReading({ vehicle: "2020 Ford F-150 XL", jobs: [
+  { name: "Brakes", tenths: 40 }, { name: "Spark plugs", tenths: 40 }, { name: "Coolant flush", tenths: 40 }
+] }, "2026-12-04");
+assert.strictEqual(twelve.checkHours, false);
+assert.strictEqual(logic.hoursLookWrong([{ tenths: 41 }]), true);
+assert.strictEqual(logic.hoursLookWrong([{ tenths: 40 }, { tenths: 40 }]), false);
+assert.strictEqual(logic.hoursLookWrong([{ tenths: 40 }, { tenths: 40 }, { tenths: 41 }]), true);
+assert.match(readerSource, /sections/);
+assert.match(readerSource, /You do not compute hours/);
+assert.doesNotMatch(readerSource, /"hours":0/);
+assert.doesNotMatch(readerSource, /function jobHours/);
+assert.match(app, /Logic\.hoursLookWrong\(ticket\.jobs\)/);
 
 console.log("All logic tests passed");

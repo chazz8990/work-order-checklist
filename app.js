@@ -909,7 +909,7 @@
       }));
       menuItems.push(account);
     }
-    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(76) }));
+    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(77) }));
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
       el("a", { class: "brand", href: "#", "aria-label": "Flagged time" }, [
@@ -5286,7 +5286,7 @@
       });
       position += 1;
       created.fluids = job.fluids || [];
-      created.uncertainHours = job.uncertainHours;
+      created.uncertainHours = Boolean(job.uncertainHours || job.lowConfidence) || job.tenths > Logic.JOB_HOURS_LIMIT;
       created.sourceHeader = job.sourceHeader;
       created.sourceArticle = job.sourceArticle;
       created.sourceTenths = job.sourceTenths;
@@ -5302,7 +5302,7 @@
     state.addAnother = true;
     pageTicket = ticket;
     pageBatch = true;
-    const checkHours = Logic.ticketTenths(ticket) > 150 || ticket.jobs.some((job) => job.tenths > 60);
+    const checkHours = Logic.hoursLookWrong(ticket.jobs);
     ticket.checkHours = Boolean(ticket.checkHours) || checkHours;
     if (ticket.checkHours) uncertainMarks.checks.add(ticket.id);
     setStatus(ticket.checkHours ? "Check the hours" : "Saved");
