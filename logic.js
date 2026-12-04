@@ -1151,10 +1151,14 @@
     return named;
   }
 
+  // A job over 4.0 hrs or a page over 12.0 hrs gets a yellow flag.
+  const JOB_HOURS_LIMIT = 40;
+  const TICKET_HOURS_LIMIT = 120;
+
   function hoursLookWrong(jobs) {
     const list = jobs || [];
     const total = list.reduce(function (sum, job) { return sum + (Number(job && job.tenths) || 0); }, 0);
-    return total > 150 || list.some(function (job) { return (Number(job && job.tenths) || 0) > 60; });
+    return total > TICKET_HOURS_LIMIT || list.some(function (job) { return (Number(job && job.tenths) || 0) > JOB_HOURS_LIMIT; });
   }
 
   function leadBeforeLabor(line) {
@@ -1262,7 +1266,8 @@
   const MODEL_UPPER = {
     gt: "GT", gti: "GTI", gts: "GTS", awd: "AWD", fwd: "FWD", rwd: "RWD",
     "4wd": "4WD", se: "SE", le: "LE", lx: "LX", ex: "EX", si: "SI", st: "ST",
-    rs: "RS", srt: "SRT", rt: "RT", xle: "XLE", lt: "LT", ls: "LS", ltz: "LTZ", z71: "Z71"
+    rs: "RS", srt: "SRT", rt: "RT", xle: "XLE", lt: "LT", ls: "LS", ltz: "LTZ", z71: "Z71",
+    sx: "SX", sxl: "SXL", xse: "XSE", sel: "SEL", ses: "SES", slt: "SLT", sle: "SLE", gls: "GLS"
   };
 
   function repairYearToken(token) {
@@ -1772,8 +1777,15 @@
     return /job_name_rules/i.test(text) && /relation|table|schema|does not exist|column/i.test(text);
   }
 
+  // A page that prints any 9-digit labor article is the old format, so its
+  // 7-digit part lines never carry hours, whatever numbers follow them.
+  function hasNineDigitLabor(text) {
+    return String(text || "").split(/\n/).some((line) => laborNumbersFromLine(line).length > 0);
+  }
+
   function isFrhLayout(text) {
     const source = String(text || "");
+    if (hasNineDigitLabor(source)) return false;
     if (/FRH[\s\S]{0,80}Hours/i.test(source)) return true;
     if (/\d{7}\s+\d{2}\s*TS\b/i.test(source)) return true;
     const lines = source.split(/\n/).map((line) => line.trim()).filter(Boolean);
@@ -2377,6 +2389,131 @@
     return boxes;
   }
 
+  // Hours never come from a number the reader states. They come only from a
+  // 9-digit labor article (first two digits / 10) or, on a WO REVISION page
+  // with no 9-digit articles, from the FRH Hours on a TS labor line.
+  const FRH_LINE_LIMIT = 60;
+
+  function articleKind(raw) {
+    const text = String(raw == null ? "" : raw).trim();
+    const compact = text.replace(/[\s.-]/g, "");
+    if (!compact) return { kind: "none", digits: "" };
+    if (/^\d{9}$/.test(compact)) return { kind: "nine", digits: compact, ambiguous: false };
+    if (/^\d{7}$/.test(compact)) return { kind: "seven", digits: compact, ambiguous: false };
+    const repaired = repairArticleToken(compact);
+    if (repaired) return { kind: "nine", digits: repaired, ambiguous: true };
+    const digitish = compact.replace(/[OoIl|SsBb?]/g, "0");
+    if (/^\d{8,10}$/.test(digitish) || (/\?/.test(compact) && /^\d{7,10}$/.test(digitish))) return { kind: "unclear", digits: "" };
+    return { kind: "none", digits: "" };
+  }
+
+  function frhTenthsFromValue(value) {
+    if (value == null || value === "") return null;
+    const text = typeof value === "number" ? String(value) : String(value).trim();
+    if (!/^\d{1,2}(?:\.\d{1,2})?$/.test(text)) return null;
+    const tenths = Math.round(Number(text) * 10);
+    if (!(tenths > 0) || tenths > FRH_LINE_LIMIT) return null;
+    if (Math.abs(Number(text) * 10 - tenths) > 0.01) return null;
+    return tenths;
+  }
+
+  function isLaborTech(id) {
+    return /^\s*\d{0,3}\s*TS\s*$/i.test(String(id == null ? "" : id));
+  }
+
+  function isPartTech(id) {
+    return /^\s*\d{0,3}\s*TN\s*$/i.test(String(id == null ? "" : id));
+  }
+
+  function isNotesHeader(header) {
+    return /^\s*(?:ORDER\s+NOTES|SUGGESTED\s+SERVICES?|NOTES)\b/i.test(String(header || ""));
+  }
+
+  function sectionLines(section) {
+    const lines = section && Array.isArray(section.lines) ? section.lines : [];
+    return lines.map((line) => {
+      const row = line && typeof line === "object" ? line : {};
+      return {
+        text: cleanText(row.text || row.description || ""),
+        article: articleKind(row.article),
+        id: String(row.id == null ? (row.tech == null ? "" : row.tech) : row.id),
+        frh: row.frh
+      };
+    });
+  }
+
+  // Shared by the Google reader and tests: raw sections in, jobs out.
+  function laborFromSections(sections) {
+    const list = (Array.isArray(sections) ? sections : []).map((section) => ({
+      header: cleanText(section && section.header),
+      lines: sectionLines(section)
+    }));
+    const nineFormat = list.some((section) => section.lines.some((line) => line.article.kind === "nine"));
+    const jobs = [];
+    const warnings = [];
+    list.forEach((section) => {
+      if (!section.header || isNotesHeader(section.header)) return;
+      let tenths = 0;
+      let flagged = false;
+      const articles = [];
+      let laborLine = "";
+      section.lines.forEach((line) => {
+        if (nineFormat) {
+          if (line.article.kind === "unclear") {
+            flagged = true;
+            return;
+          }
+          if (line.article.kind !== "nine") return;
+          const digits = line.article.digits;
+          if (digits.startsWith("00")) return;
+          if (articles.includes(digits)) return;
+          articles.push(digits);
+          tenths += Number(digits.slice(0, 2));
+          if (line.article.ambiguous) flagged = true;
+          if (!laborLine) laborLine = line.text;
+          return;
+        }
+        if (line.article.kind === "unclear") {
+          flagged = true;
+          return;
+        }
+        if (line.article.kind !== "seven" || isPartTech(line.id) || !isLaborTech(line.id)) return;
+        const frh = frhTenthsFromValue(line.frh);
+        if (frh == null) {
+          flagged = true;
+          return;
+        }
+        if (articles.includes(line.article.digits)) return;
+        articles.push(line.article.digits);
+        tenths += frh;
+        if (!laborLine) laborLine = line.text;
+      });
+      if (!(tenths > 0)) {
+        if (flagged) warnings.push("Check " + titleFromHeader(section.header) + ": an article number was hard to read.");
+        return;
+      }
+      const flush = section.lines.map((line) => line.text).filter(Boolean);
+      let named = nameFromHeader(section.header, flush, laborLine, articles[0], []);
+      if (!nineFormat) named = frhRotationName(named, flush.concat(section.lines.map((line) => line.id)));
+      if (named && named.name === "Tire rotation w/ balance" && /LIFETIME/i.test(section.header) && /RECHECK/i.test(section.header)) {
+        named = { name: "Tire rotation w/ lifetime balance recheck", confident: true };
+      }
+      named = settleJobName(named);
+      if (!named || !named.name) named = { name: titleFromHeader(section.header) || section.header, confident: false };
+      jobs.push({
+        name: named.name,
+        tenths: tenths,
+        fluids: [],
+        lowConfidence: flagged || !named.confident || tenths > JOB_HOURS_LIMIT,
+        sourceHeader: section.header,
+        sourceArticle: articles[0],
+        sourceArticles: articles.slice(),
+        sourceTenths: tenths
+      });
+    });
+    return { jobs: jobs, warnings: warnings, format: nineFormat ? "article" : "frh" };
+  }
+
   function visionHours(job, article) {
     const rawHours = job && job.hours;
     const numeric = typeof rawHours === "number" ? rawHours : Number(String(rawHours == null ? "" : rawHours).replace(/[^0-9.]/g, ""));
@@ -2395,11 +2532,35 @@
     return null;
   }
 
+  function visionPage(payload, jobs, warnings) {
+    const vehicle = cleanText(payload && payload.vehicle);
+    const info = payload && payload.pageInfo;
+    const page = Number(info && info.page);
+    const pages = Number(info && info.pages);
+    return {
+      vehicle: vehicle,
+      vehicleConfident: Boolean(vehicle),
+      date: null,
+      page: Number.isInteger(page) && page > 0 ? page : null,
+      pages: Number.isInteger(pages) && pages > 0 ? pages : null,
+      readWarnings: warnings || [],
+      jobs: jobs
+    };
+  }
+
   function visionToParsed(payload) {
+    if (payload && Array.isArray(payload.sections)) {
+      const read = laborFromSections(payload.sections);
+      return visionPage(payload, read.jobs, read.warnings);
+    }
     const jobs = [];
     const list = payload && payload.jobs ? payload.jobs : [];
+    const printed = list.map((job) => String(job && job.article || "").replace(/\D/g, ""))
+      .concat((payload && Array.isArray(payload.articles) ? payload.articles : []).map((item) => String(item || "").replace(/\D/g, "")));
+    const nineFormat = printed.some((article) => /^\d{9}$/.test(article));
     list.forEach((job) => {
       const article = String(job && job.article || "").replace(/\D/g, "");
+      if (nineFormat && !/^\d{9}$/.test(article)) return;
       const hours = visionHours(job, article);
       if (hours == null) return;
       const name = cleanText(job && job.name);
@@ -2438,18 +2599,7 @@
         sourceTenths: tenths
       });
     });
-    const vehicle = cleanText(payload && payload.vehicle);
-    const info = payload && payload.pageInfo;
-    const page = Number(info && info.page);
-    const pages = Number(info && info.pages);
-    return {
-      vehicle: vehicle,
-      vehicleConfident: Boolean(vehicle),
-      date: null,
-      page: Number.isInteger(page) && page > 0 ? page : null,
-      pages: Number.isInteger(pages) && pages > 0 ? pages : null,
-      jobs: dedupeJobs(jobs)
-    };
+    return visionPage(payload, dedupeJobs(jobs), []);
   }
 
   function privacyClamp(value, fallback, min, max) {
@@ -2977,9 +3127,14 @@
     }
     const banners = [];
     if (parsed && cleanText(parsed.pageWarning)) banners.push(cleanText(parsed.pageWarning));
+    ((parsed && parsed.readWarnings) || []).forEach((text) => {
+      const line = cleanText(text);
+      if (line && !banners.includes(line)) banners.push(line);
+    });
     if (!jobs.length) banners.push("No jobs were read.");
-    const bigJob = jobs.some((job) => job.tenths > 60);
-    if (checkHours && !bigJob) banners.push("Check the hours.");
+    const total = jobs.reduce((sum, job) => sum + job.tenths, 0);
+    const bigTicket = total > TICKET_HOURS_LIMIT;
+    if (checkHours) banners.push(bigTicket ? "Check the hours. This ticket reads over 12 hours." : "Check the hours.");
     return {
       date: date,
       vehicle: vehicle,
@@ -2991,7 +3146,7 @@
         name: job.name,
         tenths: job.tenths,
         fluids: cleanFluids(job.fluids),
-        uncertainHours: Boolean(job.lowConfidence) || job.tenths > 60,
+        uncertainHours: Boolean(job.lowConfidence) || job.tenths > JOB_HOURS_LIMIT || bigTicket,
         sourceHeader: job.sourceHeader || "",
         sourceArticle: job.sourceArticle || "",
         sourceTenths: job.sourceTenths
@@ -3005,7 +3160,11 @@
     let date = null;
     const jobs = [];
     const sheets = [];
+    const readWarnings = [];
     (parts || []).forEach((part) => {
+      ((part && part.readWarnings) || []).forEach((text) => {
+        if (text && !readWarnings.includes(text)) readWarnings.push(text);
+      });
       if (part && part.vehicle && (!vehicle || (part.vehicleConfident && !vehicleConfident))) {
         vehicle = part.vehicle;
         vehicleConfident = Boolean(part.vehicleConfident);
@@ -3014,7 +3173,7 @@
       if (part && part.page && part.pages) sheets.push({ page: part.page, pages: part.pages });
       ((part && part.jobs) || []).forEach((job) => jobs.push(job));
     });
-    return { vehicle, vehicleConfident, date, jobs, pageWarning: missingPagesWarning(sheets) };
+    return { vehicle, vehicleConfident, date, jobs, readWarnings, pageWarning: missingPagesWarning(sheets) };
   }
 
   // Keep the phone's paper order. Use the Google job when it read the same
@@ -3024,6 +3183,14 @@
     const phone = local && Array.isArray(local.jobs) ? local : null;
     if (!seen) return phone || { jobs: [] };
     if (!phone) return seen;
+    // An old-format page (any 9-digit labor article) never gets hours from a
+    // 7-digit part line, and a phone line Google already summed is not added twice.
+    const nineFormat = seen.jobs.concat(phone.jobs).some((job) => job && /^\d{9}$/.test(String(job.sourceArticle || "")));
+    const counted = new Set();
+    seen.jobs.forEach((job) => {
+      ((job && job.sourceArticles) || []).slice(1).forEach((article) => counted.add(String(article)));
+    });
+    const taken = new Set();
     const byArticle = new Map();
     seen.jobs.forEach((job) => {
       if (!job || !job.sourceArticle) return;
@@ -3035,13 +3202,15 @@
     phone.jobs.forEach((job) => {
       if (!job) return;
       const article = job.sourceArticle ? String(job.sourceArticle) : "";
+      if (nineFormat && /^\d{7}$/.test(article)) return;
       const pool = article ? byArticle.get(article) : null;
-      const match = pool && pool.find((item) => !item.taken);
-      if (match) match.taken = true;
+      if (!pool && article && counted.has(article)) return;
+      const match = pool && pool.find((item) => !taken.has(item));
+      if (match) taken.add(match);
       jobs.push(match || job);
     });
     seen.jobs.forEach((job) => {
-      if (!job || job.taken) return;
+      if (!job || taken.has(job)) return;
       if (!job.sourceArticle) return;
       jobs.push(job);
     });
@@ -3052,6 +3221,7 @@
       page: seen.page || phone.page || null,
       pages: seen.pages || phone.pages || null,
       pageWarning: seen.pageWarning || phone.pageWarning || "",
+      readWarnings: (seen.readWarnings || []).concat((phone.readWarnings || []).filter((text) => !(seen.readWarnings || []).includes(text))),
       reader: seen.jobs.length && phone.jobs.length ? "Google and this phone" : (seen.jobs.length ? "Google" : "This phone"),
       jobs: jobs
     };
@@ -3149,6 +3319,11 @@
     friendlyJobName,
     redactionBoxes,
     visionToParsed,
+    laborFromSections,
+    articleKind,
+    hoursLookWrong,
+    JOB_HOURS_LIMIT,
+    TICKET_HOURS_LIMIT,
     privacyFractions,
     privacyPlace,
     privacyStep,
