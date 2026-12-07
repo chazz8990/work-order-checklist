@@ -180,14 +180,14 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261204a/);
-assert.match(index, /logic\.js\?v=20261204a/);
-assert.match(index, /app\.js\?v=20261204a/);
-assert.match(index, /styles\.css\?v=20261204a/);
-assert.match(index, /sw-register\.js\?v=20261204a/);
+assert.match(index, /config\.js\?v=20261207a/);
+assert.match(index, /logic\.js\?v=20261207a/);
+assert.match(index, /app\.js\?v=20261207a/);
+assert.match(index, /styles\.css\?v=20261207a/);
+assert.match(index, /sw-register\.js\?v=20261207a/);
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
 const swRegister = fs.readFileSync(path.join(root, "sw-register.js"), "utf8");
-assert.match(sw, /work-order-20261204a/);
+assert.match(sw, /work-order-20261207a/);
 assert.match(sw, /skipWaiting/);
 assert.match(sw, /clients\.claim/);
 assert.match(swRegister, /controllerchange/);
@@ -1684,8 +1684,8 @@ assert.strictEqual(logic.formatHours(sleeveRead.jobs[0].tenths), "0.8");
 const doubled = logic.parseWorkOrderText("ALIGNMENTS\nLIFETIME WHEEL ALIGNMENT RECHECK\n087022837\n087022837");
 assert.deepStrictEqual(doubled.jobs.map((job) => [job.name, job.tenths]), [["Alignment recheck", 8]]);
 const nonsense = logic.parseWorkOrderText("Sees li er gl ee\n087003355");
-assert.strictEqual(nonsense.jobs[0].name, "Unreadable job — check this line");
-assert.strictEqual(nonsense.jobs[0].lowConfidence, true);
+// A number under gibberish text is not a job and never gets guessed hours.
+assert.deepStrictEqual(nonsense.jobs, []);
 function covers(boxes, x, y) {
   return boxes.some((box) => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h);
 }
@@ -2044,5 +2044,62 @@ assert.match(readerSource, /You do not compute hours/);
 assert.doesNotMatch(readerSource, /"hours":0/);
 assert.doesNotMatch(readerSource, /function jobHours/);
 assert.match(app, /Logic\.hoursLookWrong\(ticket\.jobs\)/);
+
+
+// F-150 CVI page (synthetic): store phone in the header, a footer bleed-through
+// number, and one bold CVI section with labor article 057028789. One job, 0.5.
+const f150 = fs.readFileSync(path.join(root, "fixtures/f150-cvi.txt"), "utf8");
+assert.match(f150, /Alex Sample/);
+assert.match(f150, /322 435 8900/);
+assert.match(f150, /113003311/);
+const f150Phone = logic.parseWorkOrderText(f150);
+assert.strictEqual(f150Phone.vehicle, "2016 Ford F-150 Lariat");
+assert.deepStrictEqual(f150Phone.jobs.map((job) => [job.name, logic.formatHours(job.tenths), job.sourceArticle]), [
+  ["CVI", "0.5", "057028789"]
+]);
+const f150Google = logic.visionToParsed({
+  vehicle: "2016 Ford F-150 Lariat",
+  pageInfo: { page: 1, pages: 2 },
+  sections: [
+    { header: "Sample Beach, Zz. 322 435 8900", lines: [{ text: "Sample Beach, Zz. 322 435 8900", article: "322435890" }] },
+    { header: "Ses li er gl ee", lines: [{ text: "113003311", article: "113003311" }] },
+    { header: "COMPLETE VEHICLE INSPECTION", lines: [
+      { text: "***CUSTOMER STATES A NOISE FROM THE FRONT WHEN TURNING***", article: "" },
+      { text: "Battery Test Results", article: "" },
+      { text: "Steering/Suspension/Alignment Symptoms Sheet", article: "" },
+      { text: "Brakes Symptoms Sheet", article: "" },
+      { text: "VEHICLE INSPECTION", article: "057028789", id: "35" }
+    ] }
+  ]
+});
+assert.deepStrictEqual(f150Google.jobs.map((job) => [job.name, logic.formatHours(job.tenths)]), [["CVI", "0.5"]]);
+[[f150Google, f150Phone], [f150Phone, f150Google], [null, f150Phone]].forEach((pair) => {
+  const draft = logic.ticketDraftFromReading(logic.mergeWorkOrders([logic.mergeReaderResults(pair[0], pair[1])]), "2026-12-07");
+  assert.deepStrictEqual(draft.jobs.map((job) => [job.name, job.tenths, job.uncertainHours]), [["CVI", 5, false]]);
+  assert.strictEqual(draft.checkHours, false);
+  assert.match(draft.pageWarning, /page 1 of 2/);
+});
+// The 4.8 result, replayed: store phone 3.2 and an unreadable 1.1 beside CVI 0.5.
+const f150OldShape = logic.visionToParsed({ jobs: [
+  { name: "Walton Beach, Fl. .243.8900", hours: 3.2, frh: 3.2, article: "322435890" },
+  { name: "Unreadable job — check this line", hours: 1.1, article: "113003311" },
+  { name: "CVI", hours: 0.5, article: "057028789" }
+] });
+assert.deepStrictEqual(f150OldShape.jobs.map((job) => job.tenths), [5]);
+// Phone numbers split into groups of three are not articles.
+assert.deepStrictEqual(logic.parseWorkOrderText("100 Test Road Sample Beach, ZZ 00000 322 435 8900\nCOMPLETE VEHICLE INSPECTION\nVEHICLE INSPECTION 057028789").jobs.map((job) => job.tenths), [5]);
+// A store line inside a real Google section adds nothing.
+assert.deepStrictEqual(logic.visionToParsed({ sections: [
+  { header: "COMPLETE VEHICLE INSPECTION", lines: [
+    { text: "Sample Beach, Zz. .435.8900", article: "322435890" },
+    { text: "VEHICLE INSPECTION", article: "057028789" }
+  ] }
+] }).jobs.map((job) => job.tenths), [5]);
+// Merging never adds a job that has no article behind it.
+assert.deepStrictEqual(logic.mergeReaderResults(
+  { jobs: [{ name: "Something", tenths: 32 }, { name: "CVI", tenths: 5, sourceArticle: "057028789" }] },
+  { jobs: [{ name: "CVI", tenths: 5, sourceArticle: "057028789" }] }
+).jobs.map((job) => job.name), ["CVI"]);
+assert.match(readerSource, /never an article/);
 
 console.log("All logic tests passed");
