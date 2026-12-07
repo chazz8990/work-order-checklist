@@ -1,0 +1,30 @@
+INITIAL WORK ORDER
+TEST STORE SAMPLE - 100 TEST CUT OFF NW, SAMPLE BEACH, FL. 32548-4025 - 850.243.8900
+Store# 027073 REG# MV-08146
+Promised 12/07/26 05:30PM
+
+Customer Details
+Alex Sample
+200 Example Lane
+Sample Beach, FL 00000
+603.219.1598
+
+Vehicle Details:
+2010 TOYOTA COROLLA BASE
+VIN #: 1NXZZZZZZZZ000000
+LIC #: SAM123
+MILEAGE: 280,000
+
+Description Article Number T# Qty Part Labor Ext
+ALIGNMENTS 0.00
+LIFETIME WHEEL ALIGNMENT RECHECK 087022837 35 1 N/C N/C
+[1] - This charge represents costs and profits.
+OE: P195/65R15
+Parts Return: No
+PSI 30
+Flat rate charged per internal & Mitchell labor manuals
+Torque 76
+Pay Type: CFNA
+www.example.com
+WorkOrder1_WP 04.17.2026.001
+Page 1 of 2

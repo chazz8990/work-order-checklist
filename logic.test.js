@@ -180,14 +180,14 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261207a/);
-assert.match(index, /logic\.js\?v=20261207a/);
-assert.match(index, /app\.js\?v=20261207a/);
-assert.match(index, /styles\.css\?v=20261207a/);
-assert.match(index, /sw-register\.js\?v=20261207a/);
+assert.match(index, /config\.js\?v=20261207b/);
+assert.match(index, /logic\.js\?v=20261207b/);
+assert.match(index, /app\.js\?v=20261207b/);
+assert.match(index, /styles\.css\?v=20261207b/);
+assert.match(index, /sw-register\.js\?v=20261207b/);
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
 const swRegister = fs.readFileSync(path.join(root, "sw-register.js"), "utf8");
-assert.match(sw, /work-order-20261207a/);
+assert.match(sw, /work-order-20261207b/);
 assert.match(sw, /skipWaiting/);
 assert.match(sw, /clients\.claim/);
 assert.match(swRegister, /controllerchange/);
@@ -1058,9 +1058,9 @@ assert.match(app, /\+ Fluids/);
 assert.match(app, /No fluids saved/);
 assert.strictEqual(tires.jobs[0].tenths, 11);
 assert.strictEqual(tires.jobs[0].lowConfidence, false);
+// Labor articles start with 0 or 1. A 2-prefixed 9-digit number is not labor.
 const garbage = logic.parseWorkOrderText("DOZER SNE WERT SR BOTS LL\nLABOR 217003355");
-assert.strictEqual(garbage.jobs[0].name, "Dozer sne wert sr bots ll");
-assert.strictEqual(garbage.jobs[0].lowConfidence, true);
+assert.deepStrictEqual(garbage.jobs, []);
 const aligned = logic.parseWorkOrderText("Alignments 2\n087001111");
 assert.strictEqual(aligned.jobs[0].name, "Alignment");
 assert.strictEqual(aligned.jobs[0].tenths, 8);
@@ -1746,7 +1746,6 @@ const visionRead = logic.visionToParsed({
 assert.equal(visionRead.vehicle, "2022 Toyota Highlander Hybrid Platinum");
 assert.deepStrictEqual(visionRead.jobs.map((job) => [job.name, job.tenths, job.sourceArticle]), [
   ["Alignment recheck", 8, "087022837"],
-  ["Set ea", 32, "327003211"],
   ["Spark plugs", 18, "187042455"],
   ["Alignment", 8, "087001111"]
 ]);
@@ -1755,7 +1754,7 @@ assert.match(readerSource, /VISION_API_KEY/);
 assert.match(readerSource, /gemini-3\.5-flash-lite/);
 assert.match(readerSource, /FRH Hours/);
 assert.match(readerSource, /35TS/);
-assert.match(readerSource, /Ignore them/);
+assert.match(readerSource, /not a filter/);
 assert.match(readerSource, /127004578/);
 assert.match(readerSource, /Do not add Courtesy check/);
 assert.match(readerSource, /Self-check/);
@@ -2040,7 +2039,7 @@ assert.strictEqual(logic.hoursLookWrong([{ tenths: 41 }]), true);
 assert.strictEqual(logic.hoursLookWrong([{ tenths: 40 }, { tenths: 40 }]), false);
 assert.strictEqual(logic.hoursLookWrong([{ tenths: 40 }, { tenths: 40 }, { tenths: 41 }]), true);
 assert.match(readerSource, /sections/);
-assert.match(readerSource, /You do not compute hours/);
+assert.match(readerSource, /You do not compute or return hours/);
 assert.doesNotMatch(readerSource, /"hours":0/);
 assert.doesNotMatch(readerSource, /function jobHours/);
 assert.match(app, /Logic\.hoursLookWrong\(ticket\.jobs\)/);
@@ -2100,6 +2099,6 @@ assert.deepStrictEqual(logic.mergeReaderResults(
   { jobs: [{ name: "Something", tenths: 32 }, { name: "CVI", tenths: 5, sourceArticle: "057028789" }] },
   { jobs: [{ name: "CVI", tenths: 5, sourceArticle: "057028789" }] }
 ).jobs.map((job) => job.name), ["CVI"]);
-assert.match(readerSource, /never an article/);
+assert.match(readerSource, /NEVER a labor article/);
 
 console.log("All logic tests passed");

@@ -15,24 +15,25 @@ const cors = {
 // Gemini only transcribes. Hours are computed on the phone from the raw
 // article strings (logic.js laborFromSections), never from a number Gemini states.
 const PROMPT = [
-  "You read one page of a Firestone retail work order and transcribe its lines. You do not compute hours.",
-  "The customer name, address, phone, email, shop address, VIN, license plate, and mileage are blacked out.",
-  "Never invent or return any of those. vehicle is only the year, make, model, and trim, such as 2019 Kia Sportage EX.",
-  "The T# column, the tech number, and an ID such as 35TS, 75TS, 35TN, or 75 are not a filter. Ignore them when deciding what to read. Read every line no matter which tech number is printed.",
-  "sections are the bold uppercase section headers in paper order, such as FULL SYNTHETIC (NON-DEXOS) OIL CHANGE, ALIGNMENTS, or VEHICLE INSPECTION. header is that bold header text exactly as printed, without its dollar total.",
-  "Only bold section headers printed below the Description / Article Number table header row are sections. Never make a section or a line from the store address or phone at the top, the customer or vehicle details, the table header row, the shop supplies footnote, OE, PSI, Torque, Pay Type, the flat rate note, a web address, the form name, or the page footer.",
-  "article is only a number printed in the Article Number column. A phone number, a date such as 04.17.2026, a tire size, PSI, Torque, or a price is never an article. Leave article empty for those.",
-  "lines are every printed line under that header, in paper order, until the next bold header: labor lines, parts, fees, discounts, N/C lines, and notes. A part line never starts a new section.",
-  "For each line: text is the description as printed, without dollar amounts. article is the Article Number exactly as printed, digits only, with every digit including leading zeros, and an empty string when the line has none. Do not pad, shorten, or fix an article. If a digit is unreadable, put ? in its place.",
-  "Labor articles look like 037003355, 067015016, 127004578, 017046930, or 187042455 (9 digits). Parts are often 7 digits, such as 7034628. Copy whichever is printed.",
-  "id is the ID or T# column as printed, such as 35, 35TS, 75TS, or 35TN, else an empty string.",
-  "frh is the FRH Hours column value as printed on a WO REVISION page, for example 7024546 35TS 1.5 has frh 1.5. Use an empty string when the page has no FRH Hours column or the line has no FRH value.",
-  "Never copy the Qty column, the Part, Labor, or Ext dollar columns, or quart amounts such as 1.9 QTS into article or frh.",
-  "Never add a line or section that is not printed. Do not add Courtesy check, CVI, or any other default job.",
-  "ORDER NOTES, suggested services, and codes go in their own section with header ORDER NOTES.",
-  "articles is every article number printed on the page, in paper order, including parts and lines that start with 00.",
-  "Read the page all the way to the bottom. A ticket often has many sections. Do not stop after the first ones.",
+  "You read one page of a Firestone retail work order and transcribe its job lines exactly as printed. You do not compute or return hours.",
+  "The customer name, address, phone, email, shop address, VIN, license plate, and mileage are blacked out. Never invent or return any of those. vehicle is only the year, make, model, and trim, such as 2019 Kia Sportage EX.",
+  "METHOD, in order:",
+  "1. Find the Description / Customer Request table header row (Description, Article Number, T#, Qty, Part, Labor, Ext). Ignore everything above it: the store line and store phone, store#, REG#, customer details, vehicle details, VIN, mileage. Stop at the shop supplies footnote \"[1] - This charge represents...\", or at OE, PSI, Torque, Pay Type, Parts Return, or Flat rate lines, and at page footers such as the form name or Page X of Y.",
+  "2. Inside that table, each job starts at a bold, all-caps section header, such as ALIGNMENTS, OIL CHANGE, or COMPLETE VEHICLE INSPECTION. The lines under it belong to it until the next bold header. header is that bold header text exactly as printed, without its dollar total.",
+  "3. In the Article Number column, on that job's own lines, find the labor article: 9 digits starting with 0 or 1, longer than the 7-digit part numbers. Its hours are its first two digits divided by 10 (037003355 = 0.3, 187042455 = 1.8, 127004578 = 1.2, 087022837 = 0.8, 057028789 = 0.5, 077006635 = 0.7), but do not return hours. An article starting with 00 means no labor, so skip that line (discounts, no-charge rotation, battery check, TPMS or pressure check). Qty, Labor $, Ext $, Job Total, quarts, phone numbers, ZIP+4, dates, and 7-digit part numbers are NEVER hours and NEVER a labor article.",
+  "4. WO REVISION format (7-digit articles plus an FRH Hours column): frh is the FRH Hours printed on a labor line marked TS, such as 35TS or 75TS. Lines marked TN are parts and have empty frh. ORDER NOTES, suggested services, and codes go in their own section with header ORDER NOTES. Never use the FRH format when 9-digit articles are present on the page.",
+  "5. Return each job section with its exact header text and, on each line, the exact article digits as printed. Copy every digit including leading zeros. Do not pad, shorten, fix, or join numbers. If a digit of an article is unreadable, put ? in its place instead of guessing.",
+  "The T# column and the tech number are not a filter. Read every line no matter which tech number is printed.",
+  "lines are every printed line under the header, in paper order: labor lines, parts, fees, discounts, N/C lines, and notes. A part line never starts a new section. text is the description as printed, without dollar amounts. id is the ID or T# column as printed, such as 35, 35TS, or 35TN, else empty.",
+  "Never add a line or section that is not printed. Do not add Courtesy check, CVI, or any other default job. Do not make a job from a tire size, PSI, Torque, or OE line.",
+  "articles is every article number printed in the Article Number column of the table, in paper order, including parts and lines that start with 00.",
+  "Read the table all the way down to the footnote. A ticket often has many sections.",
   "pageInfo is the printed page number and page count, such as Page 1 of 2. Use null when they are not visible.",
+  "VERIFIED EXAMPLES:",
+  "A 2025 Subaru Crosstrek page gives Oil change 0.3, Spark plugs 1.8 (187042455), Coolant flush 0.8 (087003302), CVT fluid exchange 0.8 (087003251), Front diff service 0.7, Rear diff service 0.7 (077006635), Brake fluid exchange 0.7 (077086967), Vehicle inspection 0.5 (057028789), total 6.3.",
+  "A 2021 Kia Telluride page with 7-digit part lines, quarts, and discounts gives Oil change 0.3 (037003355), Tire rotation w/ lifetime balance recheck 0.5 (057072354), Alignments 0.8 (087022837), Vehicle inspection 0.5 (057028789), total 2.1.",
+  "A 2016 Ford F-150 page gives Complete vehicle inspection 0.5 only (057028789).",
+  "A 2010 Toyota Corolla page with one bold header ALIGNMENTS and the line LIFETIME WHEEL ALIGNMENT RECHECK 087022837 gives Alignment recheck 0.8 only. The store ZIP+4 and store phone at the top, and the OE tire size, PSI, and Torque lines at the bottom, are not jobs.",
   'Return JSON only: {"vehicle":"","articles":[""],"sections":[{"header":"","lines":[{"text":"","article":"","id":"","frh":""}]}],"pageInfo":{"page":null,"pages":null}}'
 ].join(" ");
 
@@ -186,11 +187,21 @@ Deno.serve(async (req: Request) => {
   }
   if (!image || image.length > 6000000) return json(413, { error: "image_size" });
 
-  const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + encodeURIComponent(key);
-  async function ask(text: string): Promise<Reading | null> {
+  // Strongest vision model first. If it errors, is not available to this key,
+  // or is slow, fall back to the fast model.
+  const MODELS = [
+    { name: "gemini-3.1-pro-preview", timeoutMs: 25000, thinking: false },
+    { name: "gemini-3.5-flash-lite", timeoutMs: 20000, thinking: true }
+  ];
+  let modelIndex = 0;
+  async function askModel(model: { name: string; timeoutMs: number; thinking: boolean }, text: string): Promise<Reading | null> {
+    const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model.name + ":generateContent?key=" + encodeURIComponent(key);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), model.timeoutMs);
     let response: Response;
     try {
       response = await fetch(endpoint, {
+        signal: controller.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -201,14 +212,15 @@ Deno.serve(async (req: Request) => {
               { inlineData: { mimeType: "image/jpeg", data: image } }
             ]
           }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            thinkingConfig: { thinkingLevel: "MINIMAL" }
-          }
+          generationConfig: model.thinking
+            ? { responseMimeType: "application/json", thinkingConfig: { thinkingLevel: "MINIMAL" } }
+            : { responseMimeType: "application/json" }
         })
       });
     } catch (_error) {
       return null;
+    } finally {
+      clearTimeout(timer);
     }
     if (!response.ok) return null;
     try {
@@ -217,6 +229,17 @@ Deno.serve(async (req: Request) => {
     } catch (_error) {
       return null;
     }
+  }
+
+  async function ask(text: string): Promise<Reading | null> {
+    for (let i = modelIndex; i < MODELS.length; i += 1) {
+      const result = await askModel(MODELS[i], text);
+      if (result) {
+        modelIndex = i;
+        return result;
+      }
+    }
+    return null;
   }
 
   let parsed = await ask(PROMPT);
