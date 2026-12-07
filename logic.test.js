@@ -2101,4 +2101,66 @@ assert.deepStrictEqual(logic.mergeReaderResults(
 ).jobs.map((job) => job.name), ["CVI"]);
 assert.match(readerSource, /NEVER a labor article/);
 
+
+// Corolla alignment page (synthetic): store ZIP+4 32548-4025 is 9 digits when
+// the dash is dropped (3.2 hrs), and the store phone is dot-formatted.
+const corolla = fs.readFileSync(path.join(root, "fixtures/corolla-alignment.txt"), "utf8");
+assert.match(corolla, /Alex Sample/);
+assert.match(corolla, /32548-4025 - 850\.243\.8900/);
+const corollaPhone = logic.parseWorkOrderText(corolla);
+assert.strictEqual(corollaPhone.vehicle, "2010 Toyota Corolla Base");
+assert.deepStrictEqual(corollaPhone.jobs.map((job) => [job.name, logic.formatHours(job.tenths), job.sourceArticle]), [
+  ["Alignment recheck", "0.8", "087022837"]
+]);
+assert.ok(corollaPhone.readText.includes("32548-4025"));
+// Description row missed by OCR, and a TIRES-looking line above the store ZIP.
+const corollaNoTable = corolla.replace(/Description Article Number.*\n/, "").replace("INITIAL WORK ORDER", "TIRES");
+assert.deepStrictEqual(logic.parseWorkOrderText(corollaNoTable).jobs.map((job) => job.tenths), [8]);
+// Bare ZIP digits inside the table, under a TIRES line.
+const corollaBareZip = corolla.replace("ALIGNMENTS 0.00", "TIRES\n325484025\nALIGNMENTS 0.00");
+assert.deepStrictEqual(logic.parseWorkOrderText(corollaBareZip).jobs.map((job) => job.tenths), [8]);
+// The 4.0 result replayed as Gemini output, sections and old-style jobs.
+const corollaGoogle = logic.visionToParsed({
+  vehicle: "2010 Toyota Corolla Base",
+  pageInfo: { page: 1, pages: 2 },
+  sections: [
+    { header: "Tires", lines: [{ text: "TEST STORE SAMPLE - SAMPLE BEACH, FL. 32548-4025 - 850.243.8900", article: "325484025" }] },
+    { header: "ALIGNMENTS", lines: [{ text: "LIFETIME WHEEL ALIGNMENT RECHECK", article: "087022837", id: "35" }] },
+    { header: "OE: P195/65R15", lines: [{ text: "PSI 30", article: "" }, { text: "Torque 76", article: "" }] }
+  ]
+});
+assert.deepStrictEqual(corollaGoogle.jobs.map((job) => [job.name, job.tenths]), [["Alignment recheck", 8]]);
+const corollaOldShape = logic.visionToParsed({ jobs: [
+  { name: "Tires", hours: 3.2, frh: 3.2, article: "325484025" },
+  { name: "Alignment recheck", hours: 0.8, article: "087022837" }
+] });
+assert.deepStrictEqual(corollaOldShape.jobs.map((job) => [job.name, job.tenths]), [["Alignment recheck", 8]]);
+[[corollaGoogle, corollaPhone], [corollaPhone, corollaGoogle], [corollaOldShape, corollaPhone], [null, corollaPhone]].forEach((pair) => {
+  const draft = logic.ticketDraftFromReading(logic.mergeWorkOrders([logic.mergeReaderResults(pair[0], pair[1])]), "2026-12-07");
+  assert.deepStrictEqual(draft.jobs.map((job) => [job.name, job.tenths]), [["Alignment recheck", 8]]);
+  assert.match(draft.pageWarning, /page 1 of 2/);
+});
+// ZIP+4 and dotted phones are never articles.
+assert.strictEqual(logic.repairArticleToken("32548-4025"), "");
+assert.strictEqual(logic.articleKind("32548-4025").kind, "none");
+assert.strictEqual(logic.articleKind("850.243.8900").kind, "none");
+assert.strictEqual(logic.articleKind("087022837").kind, "nine");
+assert.strictEqual(logic.isLaborArticle("325484025"), false);
+assert.strictEqual(logic.isLaborArticle("187042455"), true);
+assert.strictEqual(logic.isLaborArticle("087022837"), true);
+assert.strictEqual(logic.isLaborArticle("007022837"), false);
+// F-150 case again, with a dot-format store phone and a ZIP+4.
+const f150Dots = f150.replace("322 435 8900", "850.243.8900").replace("Sample Beach, ZZ 00000", "Sample Beach, ZZ 32548-4025");
+assert.deepStrictEqual(logic.parseWorkOrderText(f150Dots).jobs.map((job) => [job.name, job.tenths]), [["CVI", 5]]);
+assert.deepStrictEqual(logic.parseWorkOrderText(f150Dots.replace(/Description Article Number.*\n/, "")).jobs.map((job) => [job.name, job.tenths]), [["CVI", 5]]);
+// Update flow: the service worker checks for a new copy on open, on return to
+// the app, and every few minutes, bypassing the HTTP cache.
+assert.match(swRegister, /updateViaCache: "none"/);
+assert.match(swRegister, /registration\.update\(\)/);
+assert.match(swRegister, /visibilitychange/);
+assert.match(swRegister, /pageshow/);
+assert.match(readerSource, /gemini-3\.1-pro-preview/);
+assert.match(readerSource, /gemini-3\.5-flash-lite/);
+assert.match(readerSource, /VERIFIED EXAMPLES/);
+
 console.log("All logic tests passed");

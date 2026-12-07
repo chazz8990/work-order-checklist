@@ -3494,6 +3494,8 @@
     privacyStep,
     privacyFit,
     privacyRulesFromPixels,
-    privacyBlock
+    privacyBlock,
+    isLaborArticle,
+    articleOnJobLine
   };
 });
