@@ -909,7 +909,7 @@
       }));
       menuItems.push(account);
     }
-    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(78) }));
+    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(79) }));
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
       el("a", { class: "brand", href: "#", "aria-label": "Flagged time" }, [

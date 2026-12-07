@@ -1052,7 +1052,10 @@
       .replace(/[Ss]/g, "5")
       .replace(/[Bb]/g, "8")
       .replace(/\D/g, "");
-    if (!/^\d{9}$/.test(digits) || digits.startsWith("00")) return "";
+    if (!isLaborArticle(digits)) return "";
+    // ZIP+4 (32548-4025) and dot/dash phone numbers join into 9 or 10 digits
+    // when punctuation is stripped. A printed article has no punctuation inside.
+    if (/\d[.\-]\d/.test(String(token || ""))) return "";
     return digits;
   }
 
@@ -1066,7 +1069,7 @@
     const matches = cleaned.match(/(?:^|\D)(\d{9})(?!\d)/g) || [];
     matches.forEach((token) => {
       const digits = token.replace(/\D/g, "");
-      if (!digits.startsWith("00") && found.indexOf(digits) < 0) found.push(digits);
+      if (isLaborArticle(digits) && found.indexOf(digits) < 0) found.push(digits);
     });
     return found;
   }
@@ -1179,7 +1182,7 @@
   function laborNumbersFromLine(line) {
     const found = [];
     function add(digits) {
-      if (!/^\d{9}$/.test(digits) || digits.startsWith("00")) return;
+      if (!isLaborArticle(digits)) return;
       if (found.some((item) => item.digits === digits)) return;
       found.push({ digits, tenths: Number(digits.slice(0, 2)) });
     }
@@ -2020,6 +2023,23 @@
     return letters.length >= 3;
   }
 
+
+  // Whitelist: a labor article is 9 digits printed in a row, first digit 0 or 1,
+  // not 00. Store ZIPs (32548-4025 -> 3...), phone pieces (850...), and other
+  // header or footer numbers are never labor articles.
+  function isLaborArticle(digits) {
+    return /^[01]\d{8}$/.test(String(digits || "")) && !/^00/.test(String(digits || ""));
+  }
+
+  // Footer and footnote rows that never name or carry a job.
+  function isFooterRow(line) {
+    const text = String(line || "").trim();
+    if (!text) return false;
+    if (isTicketFooter(text)) return true;
+    return /^\W*(?:OE|PSI|Torque|Pay\s*Type|Parts\s+Return)\b/i.test(text)
+      || /this charge represents|flat rate charged|mitchell labor|\bworkorder\d*\s*_|\bwww\./i.test(text);
+  }
+
   function parseWorkOrderText(text, options) {
     const tokens = (options && options.tokens) || [];
     const nameRules = (options && options.rules) || [];
@@ -2345,7 +2365,7 @@
       vehicle = year + " " + titleCaseWords(make + " " + model);
       vehicleConfident = true;
     }
-    return { vehicle, vehicleConfident, date, page, pages, jobs: dedupeJobs(jobs) };
+    return { vehicle, vehicleConfident, date, page, pages, readText: sourceText, jobs: dedupeJobs(jobs) };
   }
 
   function missingPagesWarning(sheets) {
@@ -2460,8 +2480,12 @@
 
   function articleKind(raw) {
     const text = String(raw == null ? "" : raw).trim();
-    const compact = text.replace(/[\s.-]/g, "");
+    const compact = text.replace(/[\s]/g, "");
     if (!compact) return { kind: "none", digits: "" };
+    // A dot or dash between digits means a ZIP+4, a phone, a date, or a price,
+    // never an article.
+    if (/\d[.\-]\d/.test(compact)) return { kind: "none", digits: "" };
+    if (/^\d{9}$/.test(compact) && !isLaborArticle(compact)) return { kind: "none", digits: "" };
     if (/^\d{9}$/.test(compact)) return { kind: "nine", digits: compact, ambiguous: false };
     if (/^\d{7}$/.test(compact)) return { kind: "seven", digits: compact, ambiguous: false };
     const repaired = repairArticleToken(compact);
@@ -2585,7 +2609,7 @@
     const numeric = typeof rawHours === "number" ? rawHours : Number(String(rawHours == null ? "" : rawHours).replace(/[^0-9.]/g, ""));
     const rawFrh = job && job.frh;
     const frh = typeof rawFrh === "number" ? rawFrh : Number(String(rawFrh == null ? "" : rawFrh).replace(/[^0-9.]/g, ""));
-    if (/^\d{9}$/.test(article) && !article.startsWith("00")) {
+    if (/^\d{9}$/.test(article) && isLaborArticle(article)) {
       const expected = Number(article.slice(0, 2)) / 10;
       if (!(expected > 0)) return null;
       return expected;
@@ -2610,8 +2634,25 @@
       page: Number.isInteger(page) && page > 0 ? page : null,
       pages: Number.isInteger(pages) && pages > 0 ? pages : null,
       readWarnings: warnings || [],
+      readText: visionReadText(payload),
       jobs: jobs
     };
+  }
+
+  // The lines Google transcribed, one per line, so the merge can check that an
+  // article really sits on a job line inside the Description table.
+  function visionReadText(payload) {
+    if (!payload || !Array.isArray(payload.sections)) return "";
+    const out = [];
+    payload.sections.forEach((section) => {
+      if (!section || typeof section !== "object") return;
+      if (section.header) out.push(String(section.header));
+      (Array.isArray(section.lines) ? section.lines : []).forEach((line) => {
+        if (!line || typeof line !== "object") return;
+        out.push([line.text || "", line.article || "", line.id || "", line.frh || ""].join(" ").trim());
+      });
+    });
+    return out.join("\n");
   }
 
   function visionToParsed(payload) {
@@ -3246,11 +3287,59 @@
 
   // Keep the phone's paper order. Use the Google job when it read the same
   // article, and keep a phone job the Google read skipped.
+
+  // Is this article printed on a job line inside the Description table of this
+  // text? Lines above the Description row, footer and footnote rows, and
+  // header or store text do not count.
+  function articleOnJobLine(text, article) {
+    const digits = String(article || "");
+    if (!/^\d{7,9}$/.test(digits)) return false;
+    const lines = String(text || "").replace(/\r/g, "").split("\n").map((line) => line.trim());
+    const tableAt = lines.findIndex((line) => isTableHeaderLine(line));
+    let pastFooter = false;
+    let jobTextAbove = false;
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (!line) continue;
+      if (tableAt >= 0 && i <= tableAt) continue;
+      if (pastFooter || isFooterRow(line)) {
+        pastFooter = true;
+        continue;
+      }
+      const tokens = line.split(/\s+/).map((token) => token.replace(/^[^\dA-Za-z]+|[^\dA-Za-z]+$/g, ""));
+      const hit = tokens.some((token) => token === digits || repairArticleToken(token) === digits);
+      if (hit) {
+        const lead = line.slice(0, line.indexOf(tokens.find((token) => token === digits || repairArticleToken(token) === digits))).trim();
+        if (isNonJobText(line) && !lead) return false;
+        if ((lead && isJobTextLine(lead) && !isGibberishText(lead)) || (!lead && jobTextAbove)) return true;
+        if (lead && isJobTextLine(lead)) return true;
+        continue;
+      }
+      if (isJobTextLine(line) && !isGibberishText(line) && !laborNumbersFromLine(line).length) jobTextAbove = true;
+    }
+    return false;
+  }
+
+  // When both readers ran, keep only jobs whose article is printed on a job
+  // line in at least one reader's text. With no text from either reader, keep
+  // the whitelist result.
+  function confirmJobsAgainstText(jobs, texts) {
+    const known = (texts || []).filter((text) => String(text || "").trim());
+    if (!known.length) return jobs;
+    return (jobs || []).filter((job) => {
+      const article = job && job.sourceArticle ? String(job.sourceArticle) : "";
+      if (!article) return false;
+      if (/^\d{7}$/.test(article)) return true;
+      return known.some((text) => articleOnJobLine(text, article));
+    });
+  }
+
   function mergeReaderResults(vision, local) {
     const seen = vision && Array.isArray(vision.jobs) ? vision : null;
     const phone = local && Array.isArray(local.jobs) ? local : null;
     if (!seen) return phone || { jobs: [] };
     if (!phone) return seen;
+    const texts = [seen.readText, phone.readText];
     // An old-format page (any 9-digit labor article) never gets hours from a
     // 7-digit part line, and a phone line Google already summed is not added twice.
     const nineFormat = seen.jobs.concat(phone.jobs).some((job) => job && /^\d{9}$/.test(String(job.sourceArticle || "")));
@@ -3298,7 +3387,8 @@
       pageWarning: seen.pageWarning || phone.pageWarning || "",
       readWarnings: (seen.readWarnings || []).concat((phone.readWarnings || []).filter((text) => !(seen.readWarnings || []).includes(text))),
       reader: seen.jobs.length && phone.jobs.length ? "Google and this phone" : (seen.jobs.length ? "Google" : "This phone"),
-      jobs: jobs
+      readText: [seen.readText, phone.readText].filter(Boolean).join("\n"),
+      jobs: confirmJobsAgainstText(jobs, texts)
     };
   }
 
@@ -3404,6 +3494,8 @@
     privacyStep,
     privacyFit,
     privacyRulesFromPixels,
-    privacyBlock
+    privacyBlock,
+    isLaborArticle,
+    articleOnJobLine
   };
 });

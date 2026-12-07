@@ -180,14 +180,14 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261207a/);
-assert.match(index, /logic\.js\?v=20261207a/);
-assert.match(index, /app\.js\?v=20261207a/);
-assert.match(index, /styles\.css\?v=20261207a/);
-assert.match(index, /sw-register\.js\?v=20261207a/);
+assert.match(index, /config\.js\?v=20261207b/);
+assert.match(index, /logic\.js\?v=20261207b/);
+assert.match(index, /app\.js\?v=20261207b/);
+assert.match(index, /styles\.css\?v=20261207b/);
+assert.match(index, /sw-register\.js\?v=20261207b/);
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
 const swRegister = fs.readFileSync(path.join(root, "sw-register.js"), "utf8");
-assert.match(sw, /work-order-20261207a/);
+assert.match(sw, /work-order-20261207b/);
 assert.match(sw, /skipWaiting/);
 assert.match(sw, /clients\.claim/);
 assert.match(swRegister, /controllerchange/);
@@ -1058,9 +1058,9 @@ assert.match(app, /\+ Fluids/);
 assert.match(app, /No fluids saved/);
 assert.strictEqual(tires.jobs[0].tenths, 11);
 assert.strictEqual(tires.jobs[0].lowConfidence, false);
+// Labor articles start with 0 or 1. A 2-prefixed 9-digit number is not labor.
 const garbage = logic.parseWorkOrderText("DOZER SNE WERT SR BOTS LL\nLABOR 217003355");
-assert.strictEqual(garbage.jobs[0].name, "Dozer sne wert sr bots ll");
-assert.strictEqual(garbage.jobs[0].lowConfidence, true);
+assert.deepStrictEqual(garbage.jobs, []);
 const aligned = logic.parseWorkOrderText("Alignments 2\n087001111");
 assert.strictEqual(aligned.jobs[0].name, "Alignment");
 assert.strictEqual(aligned.jobs[0].tenths, 8);
@@ -1746,7 +1746,6 @@ const visionRead = logic.visionToParsed({
 assert.equal(visionRead.vehicle, "2022 Toyota Highlander Hybrid Platinum");
 assert.deepStrictEqual(visionRead.jobs.map((job) => [job.name, job.tenths, job.sourceArticle]), [
   ["Alignment recheck", 8, "087022837"],
-  ["Set ea", 32, "327003211"],
   ["Spark plugs", 18, "187042455"],
   ["Alignment", 8, "087001111"]
 ]);
@@ -1755,7 +1754,7 @@ assert.match(readerSource, /VISION_API_KEY/);
 assert.match(readerSource, /gemini-3\.5-flash-lite/);
 assert.match(readerSource, /FRH Hours/);
 assert.match(readerSource, /35TS/);
-assert.match(readerSource, /Ignore them/);
+assert.match(readerSource, /not a filter/);
 assert.match(readerSource, /127004578/);
 assert.match(readerSource, /Do not add Courtesy check/);
 assert.match(readerSource, /Self-check/);
@@ -2040,7 +2039,7 @@ assert.strictEqual(logic.hoursLookWrong([{ tenths: 41 }]), true);
 assert.strictEqual(logic.hoursLookWrong([{ tenths: 40 }, { tenths: 40 }]), false);
 assert.strictEqual(logic.hoursLookWrong([{ tenths: 40 }, { tenths: 40 }, { tenths: 41 }]), true);
 assert.match(readerSource, /sections/);
-assert.match(readerSource, /You do not compute hours/);
+assert.match(readerSource, /You do not compute or return hours/);
 assert.doesNotMatch(readerSource, /"hours":0/);
 assert.doesNotMatch(readerSource, /function jobHours/);
 assert.match(app, /Logic\.hoursLookWrong\(ticket\.jobs\)/);
@@ -2100,6 +2099,68 @@ assert.deepStrictEqual(logic.mergeReaderResults(
   { jobs: [{ name: "Something", tenths: 32 }, { name: "CVI", tenths: 5, sourceArticle: "057028789" }] },
   { jobs: [{ name: "CVI", tenths: 5, sourceArticle: "057028789" }] }
 ).jobs.map((job) => job.name), ["CVI"]);
-assert.match(readerSource, /never an article/);
+assert.match(readerSource, /NEVER a labor article/);
+
+
+// Corolla alignment page (synthetic): store ZIP+4 32548-4025 is 9 digits when
+// the dash is dropped (3.2 hrs), and the store phone is dot-formatted.
+const corolla = fs.readFileSync(path.join(root, "fixtures/corolla-alignment.txt"), "utf8");
+assert.match(corolla, /Alex Sample/);
+assert.match(corolla, /32548-4025 - 850\.243\.8900/);
+const corollaPhone = logic.parseWorkOrderText(corolla);
+assert.strictEqual(corollaPhone.vehicle, "2010 Toyota Corolla Base");
+assert.deepStrictEqual(corollaPhone.jobs.map((job) => [job.name, logic.formatHours(job.tenths), job.sourceArticle]), [
+  ["Alignment recheck", "0.8", "087022837"]
+]);
+assert.ok(corollaPhone.readText.includes("32548-4025"));
+// Description row missed by OCR, and a TIRES-looking line above the store ZIP.
+const corollaNoTable = corolla.replace(/Description Article Number.*\n/, "").replace("INITIAL WORK ORDER", "TIRES");
+assert.deepStrictEqual(logic.parseWorkOrderText(corollaNoTable).jobs.map((job) => job.tenths), [8]);
+// Bare ZIP digits inside the table, under a TIRES line.
+const corollaBareZip = corolla.replace("ALIGNMENTS 0.00", "TIRES\n325484025\nALIGNMENTS 0.00");
+assert.deepStrictEqual(logic.parseWorkOrderText(corollaBareZip).jobs.map((job) => job.tenths), [8]);
+// The 4.0 result replayed as Gemini output, sections and old-style jobs.
+const corollaGoogle = logic.visionToParsed({
+  vehicle: "2010 Toyota Corolla Base",
+  pageInfo: { page: 1, pages: 2 },
+  sections: [
+    { header: "Tires", lines: [{ text: "TEST STORE SAMPLE - SAMPLE BEACH, FL. 32548-4025 - 850.243.8900", article: "325484025" }] },
+    { header: "ALIGNMENTS", lines: [{ text: "LIFETIME WHEEL ALIGNMENT RECHECK", article: "087022837", id: "35" }] },
+    { header: "OE: P195/65R15", lines: [{ text: "PSI 30", article: "" }, { text: "Torque 76", article: "" }] }
+  ]
+});
+assert.deepStrictEqual(corollaGoogle.jobs.map((job) => [job.name, job.tenths]), [["Alignment recheck", 8]]);
+const corollaOldShape = logic.visionToParsed({ jobs: [
+  { name: "Tires", hours: 3.2, frh: 3.2, article: "325484025" },
+  { name: "Alignment recheck", hours: 0.8, article: "087022837" }
+] });
+assert.deepStrictEqual(corollaOldShape.jobs.map((job) => [job.name, job.tenths]), [["Alignment recheck", 8]]);
+[[corollaGoogle, corollaPhone], [corollaPhone, corollaGoogle], [corollaOldShape, corollaPhone], [null, corollaPhone]].forEach((pair) => {
+  const draft = logic.ticketDraftFromReading(logic.mergeWorkOrders([logic.mergeReaderResults(pair[0], pair[1])]), "2026-12-07");
+  assert.deepStrictEqual(draft.jobs.map((job) => [job.name, job.tenths]), [["Alignment recheck", 8]]);
+  assert.match(draft.pageWarning, /page 1 of 2/);
+});
+// ZIP+4 and dotted phones are never articles.
+assert.strictEqual(logic.repairArticleToken("32548-4025"), "");
+assert.strictEqual(logic.articleKind("32548-4025").kind, "none");
+assert.strictEqual(logic.articleKind("850.243.8900").kind, "none");
+assert.strictEqual(logic.articleKind("087022837").kind, "nine");
+assert.strictEqual(logic.isLaborArticle("325484025"), false);
+assert.strictEqual(logic.isLaborArticle("187042455"), true);
+assert.strictEqual(logic.isLaborArticle("087022837"), true);
+assert.strictEqual(logic.isLaborArticle("007022837"), false);
+// F-150 case again, with a dot-format store phone and a ZIP+4.
+const f150Dots = f150.replace("322 435 8900", "850.243.8900").replace("Sample Beach, ZZ 00000", "Sample Beach, ZZ 32548-4025");
+assert.deepStrictEqual(logic.parseWorkOrderText(f150Dots).jobs.map((job) => [job.name, job.tenths]), [["CVI", 5]]);
+assert.deepStrictEqual(logic.parseWorkOrderText(f150Dots.replace(/Description Article Number.*\n/, "")).jobs.map((job) => [job.name, job.tenths]), [["CVI", 5]]);
+// Update flow: the service worker checks for a new copy on open, on return to
+// the app, and every few minutes, bypassing the HTTP cache.
+assert.match(swRegister, /updateViaCache: "none"/);
+assert.match(swRegister, /registration\.update\(\)/);
+assert.match(swRegister, /visibilitychange/);
+assert.match(swRegister, /pageshow/);
+assert.match(readerSource, /gemini-3\.1-pro-preview/);
+assert.match(readerSource, /gemini-3\.5-flash-lite/);
+assert.match(readerSource, /VERIFIED EXAMPLES/);
 
 console.log("All logic tests passed");
