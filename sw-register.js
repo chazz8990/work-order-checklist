@@ -1,6 +1,6 @@
 (function () {
   if (!("serviceWorker" in navigator)) return;
-  var version = "20261204a";
+  var version = "20261207a";
   var reloaded = false;
   navigator.serviceWorker.addEventListener("controllerchange", function () {
     if (reloaded) return;

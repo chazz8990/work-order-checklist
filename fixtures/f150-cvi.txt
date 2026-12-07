@@ -1,0 +1,33 @@
+100 Test Road
+Sample Beach, Zz. 322 435 8900
+Retail Work Order # 000000
+
+Customer Details
+Alex Sample
+200 Example Lane
+Sample Beach, ZZ 00000
+(555) 010-0199
+
+Vehicle Details:
+2016 FORD F-150 LARIAT
+VIN #: 1FTZZZZZZZZ000000
+LIC #: SAM123
+MILEAGE: 54321
+
+Description Article Number T# Qty Part Labor Ext
+COMPLETE VEHICLE INSPECTION
+***CUSTOMER STATES A NOISE FROM THE FRONT WHEN TURNING***
+Battery Test Results
+Steering/Suspension/Alignment Symptoms Sheet
+Brakes Symptoms Sheet
+VEHICLE INSPECTION 057028789 35 1 20.00 20.00
+[1] - This charge represents costs and profits.
+OE: 265/60R18
+PSI 35
+Torque 150
+Pay Type: CFNA
+Flat rate charged per internal & Mitchell labor manuals
+www.example.com
+WorkOrder1_WP 04.17.2026
+Ses li er gl ee 113003311
+Page 1 of 2

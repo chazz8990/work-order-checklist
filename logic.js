@@ -1193,8 +1193,8 @@
       const repaired = repairArticleToken(token);
       if (repaired) add(repaired);
     });
-    const spaced = source.match(/\d{3}[\s-]\d{3}[\s-]\d{3}/g) || [];
-    spaced.forEach((token) => add(token.replace(/\D/g, "")));
+    // Three groups of three digits split by spaces or dashes are never read as
+    // an article: that is the shape of a store or customer phone number.
     return found;
   }
 
@@ -1977,6 +1977,49 @@
     return Math.min(a, b);
   }
 
+
+  // The table header row: "Description  Article Number  T#  Qty  Part  Labor".
+  // Jobs only live below it.
+  function isTableHeaderLine(line) {
+    const words = String(line || "").split(/\s+/).filter(Boolean);
+    if (!words.length) return false;
+    const first = privacyWordKey(words[0]);
+    if (!first || Math.abs(first.length - 11) > 2 || editDistance(first.toLowerCase(), "description") > 2) return false;
+    if (words.length === 1) return true;
+    const rest = words.slice(1).map(privacyWordKey).filter(Boolean);
+    const columns = ["ARTICLE", "NUMBER", "CUSTOMER", "REQUEST", "QTY", "PART", "LABOR", "EXT", "FRH", "HOURS", "ID"];
+    return rest.some((word) => columns.some((column) => word === column || (word.length >= 4 && editDistance(word.toLowerCase(), column.toLowerCase()) <= 1)));
+  }
+
+  // Store header, customer block, footer, and footnote text. Never a job name
+  // and never a section header.
+  function isNonJobText(line) {
+    const text = String(line || "").trim();
+    if (!text) return false;
+    if (isTicketFooter(text)) return true;
+    if (/(?:^|\D)\d{3}[\s.-]\d{3}[\s.-]\d{4}(?!\d)/.test(text)) return true;
+    // A partial phone number next to a state, such as "Sample Beach, Zz. .010.0199".
+    if (/(?:^|\D)\d{3}[\s.-]\d{4}(?!\d)/.test(text) && /,\s*[A-Za-z]{2}\b\.?(?:\s|$)/.test(text)) return true;
+    if (/\S+@\S+\.\S+/.test(text) || /\bwww\.|\.com\b|\.net\b/i.test(text)) return true;
+    if (/\bpay\s*type\b/i.test(text)) return true;
+    if (/\bworkorder\d*\s*_\s*\w+/i.test(text)) return true;
+    if (/^\W*\d\W{0,3}-?\s*this charge/i.test(text)) return true;
+    if (/\b\d{1,2}\/\d{1,2}\s*R\s*\d{2}\b/i.test(text)) return true;
+    if (/\b\d{1,6}\s+[A-Za-z]+\s+(?:st|street|rd|road|ave|avenue|blvd|boulevard|dr|drive|hwy|highway|ln|lane|pkwy|way|ct|court)\b\.?/i.test(text)) return true;
+    if (/^(?:customer|vehicle)\s+details\b/i.test(text)) return true;
+    if (/\bretail\s+work\s+order\b/i.test(text)) return true;
+    return false;
+  }
+
+  // A line that names a job: it has real words and is not store, customer,
+  // footer, or footnote text.
+  function isJobTextLine(line) {
+    const text = String(line || "").trim();
+    if (!text || isNonJobText(text)) return false;
+    const letters = text.replace(/\d[\d\s-]{5,}\d/g, " ").match(/[A-Za-z]/g) || [];
+    return letters.length >= 3;
+  }
+
   function parseWorkOrderText(text, options) {
     const tokens = (options && options.tokens) || [];
     const nameRules = (options && options.rules) || [];
@@ -2006,6 +2049,8 @@
     let inOrderNotes = false;
     let page = null;
     let pages = null;
+    const tableHeaderAt = records.findIndex((record) => isTableHeaderLine(String(record.raw || "").trim()));
+    let recordIndex = -1;
     function uncertain(named, tenths, digitsConfidence, lineScore) {
       const courtesy = named.name === "Courtesy check";
       const readScore = lowerScore(sectionConfidence, lineScore);
@@ -2018,6 +2063,7 @@
       target.fluids = (target.fluids || []).concat(found);
     }
     records.forEach((record) => {
+      recordIndex += 1;
       const raw = record.raw;
       const lineScore = Number.isFinite(record.confidence) ? record.confidence : null;
       const indent = (String(raw).match(/^[ \t]*/) || [""])[0].length;
@@ -2032,8 +2078,15 @@
           pages = foundPages;
         }
       }
+      if (!frhMode && tableHeaderAt >= 0 && recordIndex <= tableHeaderAt) return;
       if (pastFooter || isTicketFooter(line)) {
         pastFooter = true;
+        return;
+      }
+      const lineLabor = frhMode ? [] : laborNumbersFromLine(line);
+      if (!frhMode && !lineLabor.length && !headerLocked && isNonJobText(line)) {
+        const shopSupplyFooter = /this charge|flat rate|mitchell|pay\s*type|workorder\d*\s*_|\bwww\.|\.com\b/i.test(line);
+        if (shopSupplyFooter && (tableHeaderAt < 0 || recordIndex > tableHeaderAt)) pastFooter = true;
         return;
       }
       const note = indent > 0 || /^\*/.test(line);
@@ -2152,7 +2205,18 @@
         partLines.push(line);
         return;
       }
-      const labor = laborNumbersFromLine(line);
+      const labor = lineLabor;
+      const laborLead = labor.length ? leadBeforeLabor(line) : "";
+      const earlierText = records.slice(Math.max(tableHeaderAt + 1, 0), recordIndex).some((item) => {
+        const text = String(item.raw || "").trim();
+        return text && !laborNumbersFromLine(text).length && isJobTextLine(text) && !isGibberishText(text);
+      });
+      const sectionAbove = (headerLocked && isJobTextLine(heading)) || earlierText;
+      if (labor.length && ((!laborLead && !sectionAbove) || isGibberishText(laborLead) || (laborLead && isNonJobText(laborLead)))) {
+        // The number is not on a readable job line: a header-area or footer
+        // bleed-through. It never becomes a job and never adds hours.
+        return;
+      }
       if (labor.length) {
         const lead = leadBeforeLabor(line);
         const leadIsHeader = lead && (isFlushJobHeader(lead) || (record.bold && isBoldJobHeader(lead)));
@@ -2179,7 +2243,7 @@
             if (ruled) named = { name: ruled, confident: true };
           }
           named = settleJobName(named);
-          if (!named.name) return;
+          if (!named.name || named.name === UNREADABLE_JOB) return;
           const confidence = confidenceForDigits(tokens, item.digits);
           const job = {
             name: named.name,
@@ -2453,6 +2517,7 @@
     const warnings = [];
     list.forEach((section) => {
       if (!section.header || isNotesHeader(section.header)) return;
+      if (isNonJobText(section.header) || isTableHeaderLine(section.header)) return;
       let tenths = 0;
       let flagged = false;
       const articles = [];
@@ -2464,6 +2529,7 @@
             return;
           }
           if (line.article.kind !== "nine") return;
+          if (isNonJobText(line.text)) return;
           const digits = line.article.digits;
           if (digits.startsWith("00")) return;
           if (articles.includes(digits)) return;
@@ -2499,7 +2565,7 @@
         named = { name: "Tire rotation w/ lifetime balance recheck", confident: true };
       }
       named = settleJobName(named);
-      if (!named || !named.name) named = { name: titleFromHeader(section.header) || section.header, confident: false };
+      if (!named || !named.name || named.name === UNREADABLE_JOB) return;
       jobs.push({
         name: named.name,
         tenths: tenths,
@@ -2561,6 +2627,7 @@
     list.forEach((job) => {
       const article = String(job && job.article || "").replace(/\D/g, "");
       if (nineFormat && !/^\d{9}$/.test(article)) return;
+      if (isNonJobText(job && job.name)) return;
       const hours = visionHours(job, article);
       if (hours == null) return;
       const name = cleanText(job && job.name);
@@ -2588,6 +2655,7 @@
           if (shop && shop.name) mapped = shop.name;
         }
       }
+      if (mapped === UNREADABLE_JOB || /^unreadable job/i.test(mapped) || isGibberishText(mapped)) return;
       const tenths = Math.round(hours * 10);
       jobs.push({
         name: mapped,
@@ -3199,7 +3267,15 @@
       byArticle.get(key).push(job);
     });
     const jobs = [];
-    phone.jobs.forEach((job) => {
+    // A job with no article behind it has no hours source, and store, footer,
+    // or unreadable text is never a job.
+    function usable(job) {
+      if (!job || !job.sourceArticle) return false;
+      if (!(Number(job.tenths) > 0)) return false;
+      if (job.name === UNREADABLE_JOB || isNonJobText(job.name)) return false;
+      return true;
+    }
+    phone.jobs.filter(usable).forEach((job) => {
       if (!job) return;
       const article = job.sourceArticle ? String(job.sourceArticle) : "";
       if (nineFormat && /^\d{7}$/.test(article)) return;
@@ -3209,9 +3285,8 @@
       if (match) taken.add(match);
       jobs.push(match || job);
     });
-    seen.jobs.forEach((job) => {
-      if (!job || taken.has(job)) return;
-      if (!job.sourceArticle) return;
+    seen.jobs.filter(usable).forEach((job) => {
+      if (taken.has(job)) return;
       jobs.push(job);
     });
     return {
