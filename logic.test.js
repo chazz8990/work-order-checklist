@@ -180,14 +180,14 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261207b/);
-assert.match(index, /logic\.js\?v=20261207b/);
-assert.match(index, /app\.js\?v=20261207b/);
-assert.match(index, /styles\.css\?v=20261207b/);
-assert.match(index, /sw-register\.js\?v=20261207b/);
+assert.match(index, /config\.js\?v=20261207c/);
+assert.match(index, /logic\.js\?v=20261207c/);
+assert.match(index, /app\.js\?v=20261207c/);
+assert.match(index, /styles\.css\?v=20261207c/);
+assert.match(index, /sw-register\.js\?v=20261207c/);
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
 const swRegister = fs.readFileSync(path.join(root, "sw-register.js"), "utf8");
-assert.match(sw, /work-order-20261207b/);
+assert.match(sw, /work-order-20261207c/);
 assert.match(sw, /skipWaiting/);
 assert.match(sw, /clients\.claim/);
 assert.match(swRegister, /controllerchange/);
@@ -330,8 +330,8 @@ assert.doesNotMatch(index, /content="#0f3d2e"/i);
 assert.match(app, /text: "Add ticket",\s*\n\s*"data-nav": "add",/);
 assert.match(app, /onclick: \(\) => openPhotoChoices\(null\)/);
 assert.match(app, /text: "Enter manually"/);
-assert.match(app, /min: "0",\s*max: "20",\s*step: "0\.1"/);
-assert.match(app, /text: "Add another page"/);
+assert.doesNotMatch(app, /class: "job-hours-input",\s*type: "number"/);
+assert.doesNotMatch(app, /Add another page\?/);
 assert.match(app, /text: "Check the hours"/);
 assert.doesNotMatch(app, /Take another page/);
 assert.doesNotMatch(app, /text: "Camera",\s*onclick: \(\) => startCamera\(null\)/);
@@ -383,7 +383,7 @@ assert.doesNotMatch(ticketText, /plate/i);
 assert.strictEqual(logic.parseLaborHours("0.6"), 6);
 assert.strictEqual(logic.parseLaborHours("1.2"), 12);
 assert.strictEqual(logic.parseLaborHours("1"), 10);
-assert.throws(() => logic.parseLaborHours("1.25"));
+assert.strictEqual(logic.parseLaborHours("1.25"), 13);
 assert.throws(() => logic.parseLaborHours("1.234"));
 assert.throws(() => logic.parseLaborHours("-1"));
 
@@ -500,9 +500,9 @@ assert.strictEqual(pageOne.page, 1);
 assert.strictEqual(pageOne.pages, 2);
 assert.strictEqual(pageTwo.page, 2);
 const missingPage = logic.mergeWorkOrders([pageOne]);
-assert.strictEqual(missingPage.pageWarning, "This is page 1 of 2. Another page was not included.");
+assert.strictEqual(missingPage.pageWarning, "");
 const onlySecond = logic.mergeWorkOrders([pageTwo]);
-assert.strictEqual(onlySecond.pageWarning, "This is page 2 of 2. Another page was not included.");
+assert.strictEqual(onlySecond.pageWarning, "");
 const bothPages = logic.mergeWorkOrders([pageOne, pageTwo]);
 assert.strictEqual(bothPages.pageWarning, "");
 assert.deepStrictEqual(bothPages.jobs.map((job) => job.name), ["Oil change", "Coolant flush"]);
@@ -522,7 +522,7 @@ assert.deepStrictEqual(shopNames.jobs.map((job) => job.name), [
   "Front diff service",
   "Transmission/CVT fluid exchange"
 ]);
-assert.match(app, /review\.pageWarning/);
+assert.doesNotMatch(app, /review\.pageWarning/);
 assert.strictEqual(parsed.jobs[0].lowConfidence, true);
 assert.strictEqual(parsed.jobs[1].lowConfidence, false);
 assert.strictEqual(logic.parseWorkOrderText("OIL CHANGE\nPART 1234567\n037003355").jobs.length, 1);
@@ -716,11 +716,11 @@ assert.deepStrictEqual(photoMerge.added.map((item) => item.name), ["Brake fluid 
 assert.match(app, /fluids-chevron/);
 assert.match(app, /class: "fluids-label", text: "Fluids"/);
 assert.doesNotMatch(app, /fluidPreview/);
-assert.match(app, /text: "Add photo"/);
+assert.match(app, /text: "Add page"/);
 assert.match(app, /class: "add-job-disclosure"/);
 assert.match(app, /class: "add-job-label", text: "Add job"/);
 assert.doesNotMatch(app, /text: "Add a job"/);
-assert.match(app, /Add another page/);
+assert.match(app, /text: "Add page"/);
 const privacyReader = app.slice(app.indexOf("async function photoForReader"), app.indexOf("async function readWorkOrderPhotos"));
 const privacyRead = app.slice(app.indexOf("async function readWorkOrderPhotos"), app.indexOf("function drawForm"));
 assert.match(privacyReader, /paintPrivacyBlock/);
@@ -993,7 +993,7 @@ assert.match(styles, /\.privacy-handle \{[^}]*touch-action:\s*none/);
 assert.match(styles, /\.privacy-box \{[^}]*pointer-events: none/);
 assert.doesNotMatch(styles, /max-height:\s*52vh/);
 assert.match(app, /start\.width \+ \(ev\.clientX - originX\) \/ Math\.max\(1, bounds\.width\)/);
-assert.match(app, /pageShots\.length >= 2/);
+assert.match(app, /if \(pageShots\.length\) finishPages\(\);/);
 assert.match(app, /beginPrivacy\(files\)/);
 const acceptPrivacy = app.slice(app.indexOf("async function acceptPrivacy"), app.indexOf("function cancelPrivacy"));
 assert.ok(acceptPrivacy.indexOf("state.privacyGate = null") < acceptPrivacy.indexOf("blockedBlob"));
@@ -1898,7 +1898,7 @@ assert.strictEqual(tellurideRead.page, 1);
 assert.strictEqual(tellurideRead.pages, 2);
 const tellurideDraft = logic.ticketDraftFromReading(logic.mergeWorkOrders([tellurideRead]), "2026-12-04");
 assert.strictEqual(tellurideDraft.checkHours, false);
-assert.ok(tellurideDraft.pageWarning);
+assert.strictEqual(tellurideDraft.pageWarning, "");
 assert.ok(tellurideDraft.jobs.every((job) => !job.uncertainHours));
 // What Google sends now: raw sections, with bogus numbers it might add.
 const tellurideSections = {
@@ -1946,7 +1946,7 @@ assert.deepStrictEqual(tellurideBoth.jobs.map((job) => [job.name, job.tenths]), 
   ["Alignment recheck", 8],
   ["Vehicle inspection", 5]
 ]);
-assert.ok(tellurideBoth.pageWarning);
+assert.strictEqual(tellurideBoth.pageWarning, "");
 // The bug as it came back: one job per part line, hours lifted from QTS,
 // Qty, and dollars on 7-digit articles. On a 9-digit page they are all dropped.
 const tellurideBug = logic.visionToParsed({
@@ -2076,7 +2076,7 @@ assert.deepStrictEqual(f150Google.jobs.map((job) => [job.name, logic.formatHours
   const draft = logic.ticketDraftFromReading(logic.mergeWorkOrders([logic.mergeReaderResults(pair[0], pair[1])]), "2026-12-07");
   assert.deepStrictEqual(draft.jobs.map((job) => [job.name, job.tenths, job.uncertainHours]), [["CVI", 5, false]]);
   assert.strictEqual(draft.checkHours, false);
-  assert.match(draft.pageWarning, /page 1 of 2/);
+  assert.strictEqual(draft.pageWarning, "");
 });
 // The 4.8 result, replayed: store phone 3.2 and an unreadable 1.1 beside CVI 0.5.
 const f150OldShape = logic.visionToParsed({ jobs: [
@@ -2138,7 +2138,7 @@ assert.deepStrictEqual(corollaOldShape.jobs.map((job) => [job.name, job.tenths])
 [[corollaGoogle, corollaPhone], [corollaPhone, corollaGoogle], [corollaOldShape, corollaPhone], [null, corollaPhone]].forEach((pair) => {
   const draft = logic.ticketDraftFromReading(logic.mergeWorkOrders([logic.mergeReaderResults(pair[0], pair[1])]), "2026-12-07");
   assert.deepStrictEqual(draft.jobs.map((job) => [job.name, job.tenths]), [["Alignment recheck", 8]]);
-  assert.match(draft.pageWarning, /page 1 of 2/);
+  assert.strictEqual(draft.pageWarning, "");
 });
 // ZIP+4 and dotted phones are never articles.
 assert.strictEqual(logic.repairArticleToken("32548-4025"), "");
@@ -2162,5 +2162,21 @@ assert.match(swRegister, /pageshow/);
 assert.match(readerSource, /gemini-3\.1-pro-preview/);
 assert.match(readerSource, /gemini-3\.5-flash-lite/);
 assert.match(readerSource, /VERIFIED EXAMPLES/);
+
+
+// Hours typed by hand.
+[[".8", 8], ["0.8", 8], [",8", 8], ["0,8", 8], ["1", 10], ["8", 80], ["1.2", 12], ["8.", 80], [" 0.5 ", 5], [".25", 3], ["12", 120]].forEach((pair) => {
+  assert.strictEqual(logic.parseHoursInput(pair[0]), pair[1], "hours " + pair[0]);
+  assert.strictEqual(logic.parseLaborHours(pair[0]), pair[1], "labor " + pair[0]);
+});
+["", "abc", ".", ",", "1.2.3", "-1", "123"].forEach((bad) => {
+  assert.strictEqual(logic.parseHoursInput(bad), null, "bad " + bad);
+});
+assert.strictEqual(logic.formatHours(logic.parseHoursInput(".8")), "0.8");
+assert.doesNotMatch(app, /class: "job-hours-input",\s*type: "number"/);
+assert.doesNotMatch(app, /pattern:/);
+// No automatic page prompt.
+assert.doesNotMatch(app, /state\.addAnother = true/);
+assert.match(app, /class: "button-small add-page-button"/);
 
 console.log("All logic tests passed");

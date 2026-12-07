@@ -526,12 +526,24 @@
   const SITE_URL = "https://chazz8990.github.io/work-order-checklist/";
   const LOW_CONFIDENCE = 75;
 
+
+  // Hours typed by hand: ".8", "0.8", ",8", "0,8", "8." and "8" are all fine.
+  // A leading dot or comma means tenths (.8 = 0.8). A bare integer stays whole
+  // hours (8 = 8.0). Returns tenths, or null when the text is not hours.
+  function parseHoursInput(value) {
+    let raw = String(value == null ? "" : value).trim().replace(/\s+/g, "").replace(/,/g, ".");
+    if (!raw) return null;
+    if (/^\.\d{1,2}$/.test(raw)) raw = "0" + raw;
+    else if (/^\d{1,2}\.$/.test(raw)) raw = raw.slice(0, -1);
+    if (!/^\d{1,2}(\.\d{1,2})?$/.test(raw)) return null;
+    return toTenths(raw);
+  }
+
   function parseLaborHours(value) {
-    const raw = String(value == null ? "" : value).trim().replace(",", ".");
-    if (!/^\d{1,2}(\.\d)?$/.test(raw)) {
-      throw new Error("Enter hours with one decimal, like 1.2.");
+    const tenths = parseHoursInput(value);
+    if (tenths == null) {
+      throw new Error("Enter hours like .8, 0.8, or 1.");
     }
-    const tenths = toTenths(raw);
     if (tenths < 0 || tenths > 999) {
       throw new Error("Hours must be between 0 and 99.9.");
     }
@@ -2369,6 +2381,9 @@
   }
 
   function missingPagesWarning(sheets) {
+    // Page counts are not used: Firestone tickets print "Page 1 of 2" even when
+    // only one page has jobs. No page-count warning is shown.
+    return "";
     const list = (sheets || []).filter((sheet) => sheet && sheet.page && sheet.pages);
     if (!list.length) return "";
     const total = list.reduce((max, sheet) => Math.max(max, sheet.pages), 0);
@@ -3235,7 +3250,6 @@
       vehicleUncertain = true;
     }
     const banners = [];
-    if (parsed && cleanText(parsed.pageWarning)) banners.push(cleanText(parsed.pageWarning));
     ((parsed && parsed.readWarnings) || []).forEach((text) => {
       const line = cleanText(text);
       if (line && !banners.includes(line)) banners.push(line);
@@ -3495,6 +3509,7 @@
     privacyFit,
     privacyRulesFromPixels,
     privacyBlock,
+    parseHoursInput,
     isLaborArticle,
     articleOnJobLine
   };

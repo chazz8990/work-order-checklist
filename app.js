@@ -909,7 +909,7 @@
       }));
       menuItems.push(account);
     }
-    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(79) }));
+    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(80) }));
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
       el("a", { class: "brand", href: "#", "aria-label": "Flagged time" }, [
@@ -3140,7 +3140,7 @@
           el("button", {
             type: "button",
             class: "text-button add-photo-link",
-            text: "Add photo",
+            text: "Add page",
             onclick: (event) => {
               event.preventDefault();
               openPhotoChoices(ticket);
@@ -3206,6 +3206,12 @@
       jobList,
       el("div", { class: "ticket-actions" }, [
         ...statusButtons(ticket),
+        el("button", {
+          type: "button",
+          class: "button-small add-page-button",
+          text: "Add page",
+          onclick: () => openPhotoChoices(ticket)
+        }),
         el("button", {
           type: "button",
           class: "button-small",
@@ -4231,7 +4237,9 @@
         const raw = hoursInputValue(row.querySelector(".job-hours-input").value);
         if (!raw) continue;
         try {
-          sum += Logic.toTenths(raw);
+          const parsed = Logic.parseHoursInput(raw);
+          if (parsed == null) throw new Error("hours");
+          sum += parsed;
         } catch (error) {
           invalid = true;
         }
@@ -4264,7 +4272,7 @@
       const raw = hoursInputValue(row.querySelector(".job-hours-input").value);
       let tenths = null;
       try {
-        if (raw) tenths = Logic.toTenths(raw);
+        if (raw) tenths = Logic.parseHoursInput(raw);
       } catch (error) {
         tenths = null;
       }
@@ -4300,11 +4308,8 @@
         }),
         el("input", {
           class: "job-hours-input",
-          type: "number",
+          type: "text",
           inputmode: "decimal",
-          min: "0",
-          max: "20",
-          step: "0.1",
           placeholder: "0.0",
           "aria-label": "Hours"
         }),
@@ -4357,7 +4362,6 @@
             ? "Read on this phone"
             : "Read by Google and this phone"
       }) : null,
-      review && review.pageWarning ? el("p", { class: "uncertain-note", text: review.pageWarning }) : null,
       el("button", {
         type: "button",
         class: "button-small",
@@ -4424,15 +4428,9 @@
           setError("Each job needs hours.");
           return;
         }
-        if (!/^\d{1,2}(\.\d)?$/.test(raw)) {
-          setError("Hours must be from 0 to 20, like 1.2.");
-          return;
-        }
-        let tenths;
-        try {
-          tenths = Logic.toTenths(raw);
-        } catch (error) {
-          setError("Hours must be from 0 to 20, like 1.2.");
+        let tenths = Logic.parseHoursInput(raw);
+        if (tenths == null) {
+          setError("Enter hours like .8, 0.8, or 1.");
           return;
         }
         if (tenths < 0 || tenths > 200) {
@@ -4862,13 +4860,10 @@
     const file = privacyQueue.shift();
     if (!file) {
       state.privacyGate = null;
-      if (pageShots.length >= 2 || pageBatch) finishPages();
-      else if (pageShots.length === 1) {
-        state.addAnother = true;
-        render();
-      } else {
-        render();
-      }
+      // Never ask for another page: tickets print "Page 1 of 2" even when only
+      // one page has jobs. Read what was taken; Add page is on the ticket.
+      if (pageShots.length) finishPages();
+      else render();
       return;
     }
     setStatus("Covering the customer area…");
@@ -4935,11 +4930,10 @@
         return;
       }
       state.addChoice = false;
-      if (pageShots.length >= 2 || pageBatch) {
+      if (pageShots.length) {
         finishPages();
         return;
       }
-      state.addAnother = true;
       setStatus("");
       render();
     } finally {
@@ -4952,8 +4946,8 @@
     releasePrivacySources();
     state.privacyGate = null;
     setStatus("");
-    if (pageShots.length) state.addAnother = true;
-    render();
+    if (pageShots.length) finishPages();
+    else render();
   }
 
   function photoSheets() {
@@ -4991,27 +4985,6 @@
           text: "Cancel",
           onclick: () => {
             state.addChoice = false;
-            pageTicket = null;
-            render();
-          }
-        })
-      ]);
-    }
-    if (state.addAnother) {
-      return el("div", { class: "page-sheet" }, [
-        el("p", { text: "Add another page?" }),
-        el("button", { type: "button", class: "button-primary", text: "Add another page", onclick: () => addAnotherPage() }),
-        el("button", {
-          type: "button",
-          class: "button-small",
-          text: "Done",
-          onclick: () => {
-            if (pageShots.length) {
-              finishPages();
-              return;
-            }
-            state.addAnother = false;
-            pageBatch = false;
             pageTicket = null;
             render();
           }
@@ -5166,7 +5139,8 @@
       const parsed = JSON.parse(localStorage.getItem(flagStorageKey(ticketId)) || "");
       if (!parsed || typeof parsed !== "object") return { banners: [], jobs: [] };
       return {
-        banners: Array.isArray(parsed.banners) ? parsed.banners.filter(Boolean) : [],
+        // Old saved page-count nags ("This is page 1 of 2...") are not shown.
+        banners: Array.isArray(parsed.banners) ? parsed.banners.filter((text) => text && !/page \d+ of \d+|another page was not included|missing page/i.test(text)) : [],
         jobs: Array.isArray(parsed.jobs) ? parsed.jobs : []
       };
     } catch (error) {
@@ -5252,7 +5226,7 @@
     state.tickets = [created, ...state.tickets.filter((item) => item.id !== created.id)];
     state.saving = false;
     state.photoChoice = false;
-    state.addAnother = true;
+    state.addAnother = false;
     pageTicket = created;
     pageBatch = true;
     setStatus(draft.checkHours ? "Check the hours" : "Saved");
@@ -5299,7 +5273,7 @@
     }
     noteLocalEdit();
     state.saving = false;
-    state.addAnother = true;
+    state.addAnother = false;
     pageTicket = ticket;
     pageBatch = true;
     const checkHours = Logic.hoursLookWrong(ticket.jobs);
