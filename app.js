@@ -42,7 +42,9 @@
   let started = false;
   let dragSession = null;
   let reorderDepth = 0;
-  let goalCountdown = false;
+  // Home tracker: Daily -> Weekly -> Countdown -> Daily. Always starts on Daily.
+  const GOAL_VIEWS = ["daily", "weekly", "countdown"];
+  let goalView = "daily";
 
   document.addEventListener("touchmove", (event) => {
     if (!dragSession) return;
@@ -909,7 +911,7 @@
       }));
       menuItems.push(account);
     }
-    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(81) }));
+    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(82) }));
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
       el("a", { class: "brand", href: "#", "aria-label": "Flagged time" }, [
@@ -1349,7 +1351,7 @@
   }
 
   function toggleGoalCountdown() {
-    goalCountdown = !goalCountdown;
+    goalView = GOAL_VIEWS[(GOAL_VIEWS.indexOf(goalView) + 1) % GOAL_VIEWS.length];
     document.querySelectorAll("[data-week-goal]").forEach((node) => {
       paintWeekGoal(node, node.classList.contains("week-goal-compact"));
     });
@@ -1360,14 +1362,30 @@
     const open = Logic.formatHours(model.hours.openTenths);
     const status = model.status;
     const tierName = status.tier ? status.tier.name : "";
-    if (countdown) {
+    if (countdown === "countdown") {
       const line = status.next
         ? Logic.formatHours(status.remainTenths) + " hrs to " + (status.tier ? status.next.name : "40")
         : tierName;
-      return el("div", { class: "week-goal-face week-goal-back" }, [
+      return el("div", { class: "week-goal-face week-goal-back", "data-view": "countdown" }, [
         el("p", { class: "week-goal-kicker", text: "Countdown" }),
         el("strong", { text: line })
       ]);
+    }
+    if (countdown === "daily") {
+      const day = model.day;
+      const dailyFill = el("div", { class: "week-goal-fill" });
+      dailyFill.style.width = (day.fill * 100) + "%";
+      const dailyKids = [
+        el("div", { class: "week-goal-row" }, [
+          el("span", { text: compact ? "Today" : "Flagged today" }),
+          el("strong", { text: Logic.formatHours(day.flaggedTenths) + " hrs" })
+        ]),
+        el("div", { class: "week-goal-track", "aria-hidden": "true" }, [dailyFill])
+      ];
+      if (!compact) {
+        dailyKids.push(el("p", { class: "week-goal-open", text: "+" + Logic.formatHours(day.openTenths) + " open" }));
+      }
+      return el("div", { class: "week-goal-face week-goal-daily" + (day.met ? " is-day-met" : ""), "data-view": "daily" }, dailyKids);
     }
     const fill = el("div", { class: "week-goal-fill" });
     fill.style.width = (status.fill * 100) + "%";
@@ -1392,7 +1410,13 @@
     if (!compact) {
       kids.push(el("p", { class: "week-goal-open", text: "+" + open + " open" }));
     }
-    return el("div", { class: "week-goal-face week-goal-front" }, kids);
+    return el("div", { class: "week-goal-face week-goal-front", "data-view": "weekly" }, kids);
+  }
+
+  function goalViewDots() {
+    return el("div", { class: "week-goal-dots", "aria-hidden": "true" }, GOAL_VIEWS.map((view) => {
+      return el("span", { class: "week-goal-dot" + (view === goalView ? " is-active" : ""), "data-dot": view });
+    }));
   }
 
   function paintWeekGoal(node, compact) {
@@ -1400,32 +1424,60 @@
     const goal = readGoalHours();
     const status = Logic.goalStatus(hours.paidTenths, goal);
     const report = Logic.goalReport(state.tickets, goal, new Date());
-    const model = { hours: hours, goal: goal, status: status, report: report };
+    const today = Logic.dayHours(state.tickets, new Date());
+    const dailyGoal = Logic.dailyGoalHours(goal);
+    const dailyGoalTenths = Math.round(dailyGoal * 10);
+    const day = {
+      flaggedTenths: today.flaggedTenths,
+      openTenths: today.openTenths,
+      goalHours: dailyGoal,
+      fill: dailyGoalTenths > 0 ? Math.max(0, Math.min(1, today.flaggedTenths / dailyGoalTenths)) : 0,
+      met: dailyGoalTenths > 0 && today.flaggedTenths >= dailyGoalTenths
+    };
+    const model = { hours: hours, goal: goal, status: status, report: report, day: day };
     const tier = status.tier;
-    const celebrate = celebrateTier(hours.sunday, tier);
-    node.classList.toggle("is-boosted", Boolean(tier));
-    node.classList.toggle("is-tier-boost", tier && tier.id === "boost");
-    node.classList.toggle("is-tier-super", tier && tier.id === "super");
-    node.classList.toggle("is-tier-over", tier && tier.id === "over");
-    node.classList.toggle("is-countdown", goalCountdown);
+    // Tiers, glow and celebrations belong to the weekly and countdown views.
+    const weeklyView = goalView !== "daily";
+    const celebrate = weeklyView && celebrateTier(hours.sunday, tier);
+    node.classList.toggle("is-boosted", weeklyView && Boolean(tier));
+    node.classList.toggle("is-tier-boost", weeklyView && tier && tier.id === "boost");
+    node.classList.toggle("is-tier-super", weeklyView && tier && tier.id === "super");
+    node.classList.toggle("is-tier-over", weeklyView && tier && tier.id === "over");
+    node.classList.toggle("is-countdown", goalView === "countdown");
+    node.classList.toggle("is-day-met", goalView === "daily" && day.met);
+    node.setAttribute("data-goal-view", goalView);
     node.classList.toggle("is-celebrate", celebrate);
     node.classList.toggle("week-goal-compact", compact);
     const paid = Logic.formatHours(hours.paidTenths);
-    const label = goalCountdown
-      ? "Countdown. " + (status.next
+    let label;
+    let nextLabel;
+    if (goalView === "daily") {
+      label = "Flagged today: " + Logic.formatHours(day.flaggedTenths) + " of " + Logic.formatHours(dailyGoalTenths)
+        + " hrs daily goal. " + Logic.formatHours(day.openTenths) + " hrs open today";
+      nextLabel = "show the week";
+    } else if (goalView === "weekly") {
+      label = "Flagged this week: " + paid + " hrs";
+      nextLabel = "show the countdown";
+    } else {
+      label = "Countdown. " + (status.next
         ? Logic.formatHours(status.remainTenths) + " hours to " + (tier ? status.next.name : "40")
-        : (tier ? tier.name : "Flagged this week"))
-      : "Flagged this week: " + paid + " hrs";
+        : (tier ? tier.name : "Flagged this week"));
+      nextLabel = "show today";
+    }
     node.setAttribute("role", "button");
     node.setAttribute("tabindex", "0");
-    node.setAttribute("aria-pressed", goalCountdown ? "true" : "false");
-    node.setAttribute("aria-label", label + ". Tap to " + (goalCountdown ? "show the total." : "show the countdown."));
-    const front = goalFace(model, compact, false);
-    const back = goalFace(model, compact, true);
-    front.setAttribute("aria-hidden", goalCountdown ? "true" : "false");
-    back.setAttribute("aria-hidden", goalCountdown ? "false" : "true");
-    const faces = el("div", { class: "week-goal-flip" }, [front, back]);
+    node.removeAttribute("aria-pressed");
+    node.setAttribute("aria-label", label + ". Tap to " + nextLabel + ".");
+    const faces = el("div", { class: "week-goal-flip" }, [
+      goalFace(model, compact, "daily"),
+      goalFace(model, compact, "weekly"),
+      goalFace(model, compact, "countdown")
+    ]);
+    Array.from(faces.children).forEach((face) => {
+      face.setAttribute("aria-hidden", face.getAttribute("data-view") === goalView ? "false" : "true");
+    });
     const kids = [faces];
+    if (!compact) kids.push(goalViewDots());
     if (celebrate) kids.push(confettiBurst());
     node.replaceChildren(...kids);
     if (celebrate) {

@@ -1837,11 +1837,40 @@ button.vehicle-title.is-uncertain {
   transition: opacity 220ms ease;
 }
 
-.week-goal.is-countdown .week-goal-front,
-.week-goal:not(.is-countdown) .week-goal-back {
+.week-goal .week-goal-face {
   opacity: 0;
   visibility: hidden;
 }
+
+.week-goal[data-goal-view="daily"] .week-goal-daily,
+.week-goal[data-goal-view="weekly"] .week-goal-front,
+.week-goal[data-goal-view="countdown"] .week-goal-back,
+.week-goal:not([data-goal-view]) .week-goal-daily {
+  opacity: 1;
+  visibility: visible;
+}
+
+.week-goal-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 0.5rem;
+}
+
+.week-goal-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 25%, transparent);
+  transition: background 220ms ease, transform 220ms ease;
+}
+
+.week-goal-dot.is-active {
+  background: var(--accent);
+  transform: scale(1.25);
+}
+
+.week-goal.is-boosted .week-goal-dot.is-active { background: #1c1404; }
 
 .week-goal-row,
 .week-goal-figure {

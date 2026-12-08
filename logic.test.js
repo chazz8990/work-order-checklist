@@ -180,14 +180,14 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261208a/);
-assert.match(index, /logic\.js\?v=20261208a/);
-assert.match(index, /app\.js\?v=20261208a/);
-assert.match(index, /styles\.css\?v=20261208a/);
-assert.match(index, /sw-register\.js\?v=20261208a/);
+assert.match(index, /config\.js\?v=20261208b/);
+assert.match(index, /logic\.js\?v=20261208b/);
+assert.match(index, /app\.js\?v=20261208b/);
+assert.match(index, /styles\.css\?v=20261208b/);
+assert.match(index, /sw-register\.js\?v=20261208b/);
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
 const swRegister = fs.readFileSync(path.join(root, "sw-register.js"), "utf8");
-assert.match(sw, /work-order-20261208a/);
+assert.match(sw, /work-order-20261208b/);
 assert.match(sw, /skipWaiting/);
 assert.match(sw, /clients\.claim/);
 assert.match(swRegister, /controllerchange/);
@@ -209,7 +209,7 @@ assert.match(app, /text: "Cancel"/);
 assert.match(app, /if \(event\.target === dialog\) finish\(false\)/);
 assert.match(app, /if \(!box\.checked && job\.checked\)/);
 assert.doesNotMatch(app, /window\.confirm\("Uncheck/);
-assert.match(app, /let goalCountdown = false/);
+assert.match(app, /let goalView = "daily"/);
 assert.match(app, /Flagged this week/);
 assert.match(app, /aria-pressed/);
 assert.doesNotMatch(app, /to Boost/);
@@ -2241,5 +2241,29 @@ assert.doesNotMatch(app, /input\.addEventListener\("blur", \(\) => commit\(\)\);
 assert.match(styles, /\.name-edit-panel \.name-editor \{[\s\S]*?font-size: 17px/);
 assert.match(styles, /\.name-edit-panel \{[\s\S]*?grid-column: 1 \/ -1/);
 
+
+// Home tracker: Daily -> Weekly -> Countdown. Today's hours use each ticket's date.
+const trackerNow = new Date("2026-12-08T18:00:00Z");
+const trackerTickets = [
+  { date: "2026-12-08", jobs: [{ tenths: 5 }], completedAt: "2026-12-08T20:00:00Z" },
+  { date: "2026-12-08", jobs: [{ tenths: 3 }], rtiAt: "2026-12-09T02:00:00Z" },
+  { date: "2026-12-08", jobs: [{ tenths: 4 }] },
+  { date: "2026-12-08", jobs: [{ tenths: 2 }], pausedAt: "2026-12-08T15:00:00Z" },
+  { date: "2026-12-07", jobs: [{ tenths: 9 }], completedAt: "2026-12-08T15:00:00Z" }
+];
+assert.deepStrictEqual(logic.dayHours(trackerTickets, trackerNow), { date: "2026-12-08", flaggedTenths: 8, openTenths: 4 });
+assert.deepStrictEqual(logic.dayHours([], trackerNow), { date: "2026-12-08", flaggedTenths: 0, openTenths: 0 });
+assert.strictEqual(logic.dailyGoalHours(40), 8);
+assert.strictEqual(logic.dailyGoalHours(35), 7);
+assert.strictEqual(logic.dailyGoalHours(0), 8);
+assert.deepStrictEqual(logic.weekHours(trackerTickets, trackerNow).paidTenths, 17);
+assert.match(app, /const GOAL_VIEWS = \["daily", "weekly", "countdown"\]/);
+assert.match(app, /GOAL_VIEWS\[\(GOAL_VIEWS\.indexOf\(goalView\) \+ 1\) % GOAL_VIEWS\.length\]/);
+assert.match(app, /"Flagged today"/);
+assert.match(app, /"Flagged this week"/);
+assert.match(app, /class: "week-goal-dots"/);
+assert.match(app, /Tap to " \+ nextLabel/);
+assert.match(styles, /\.week-goal\[data-goal-view="daily"\] \.week-goal-daily/);
+assert.match(styles, /\.week-goal-face \{\s*grid-area: 1 \/ 1;\s*transition: opacity 220ms ease;/);
 
 console.log("All logic tests passed");
