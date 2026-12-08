@@ -314,6 +314,29 @@
     };
   }
 
+  // Today's hours by each ticket's own date (Chicago day). Flagged counts
+  // tickets marked Completed or RTI, the same as the weekly tracker. Open
+  // counts tickets still open.
+  function dayHours(tickets, now) {
+    const today = chicagoDate(now || new Date());
+    let flaggedTenths = 0;
+    let openTodayTenths = 0;
+    (tickets || []).forEach((ticket) => {
+      if (!ticket || ticket.date !== today) return;
+      const list = ticketList(ticket);
+      if (list === "rti" || list === "completed") flaggedTenths += ticketTenths(ticket);
+      else if (list === "open") openTodayTenths += ticketTenths(ticket);
+    });
+    return { date: today, flaggedTenths: flaggedTenths, openTenths: openTodayTenths };
+  }
+
+  // Daily goal is the weekly goal split over five work days (40 -> 8.0).
+  function dailyGoalHours(weeklyGoalHours) {
+    const weekly = Number(weeklyGoalHours);
+    if (!Number.isFinite(weekly) || weekly <= 0) return 8;
+    return Math.round((weekly / 5) * 10) / 10;
+  }
+
   function goalTiers(goalTenths) {
     return [
       { id: "boost", name: "Boosted", short: "Boost", tenths: goalTenths },
@@ -3511,6 +3534,8 @@
     statusLabel,
     paidWeeks,
     weekHours,
+    dayHours,
+    dailyGoalHours,
     dailyWeek,
     ticketFinished,
     goalStatus,
