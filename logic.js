@@ -331,6 +331,13 @@
   }
 
   // Daily goal is the weekly goal split over five work days (40 -> 8.0).
+  // Goal numbers in "X / 8 hrs": whole numbers drop the ".0" (8, not 8.0).
+  function formatGoalNumber(hours) {
+    const value = Math.round(Number(hours) * 10) / 10;
+    if (!Number.isFinite(value)) return "0";
+    return Number.isInteger(value) ? String(value) : value.toFixed(1);
+  }
+
   function dailyGoalHours(weeklyGoalHours) {
     const weekly = Number(weeklyGoalHours);
     if (!Number.isFinite(weekly) || weekly <= 0) return 8;
@@ -3536,6 +3543,7 @@
     weekHours,
     dayHours,
     dailyGoalHours,
+    formatGoalNumber,
     dailyWeek,
     ticketFinished,
     goalStatus,

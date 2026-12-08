@@ -180,14 +180,14 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261208b/);
-assert.match(index, /logic\.js\?v=20261208b/);
-assert.match(index, /app\.js\?v=20261208b/);
-assert.match(index, /styles\.css\?v=20261208b/);
-assert.match(index, /sw-register\.js\?v=20261208b/);
+assert.match(index, /config\.js\?v=20261208c/);
+assert.match(index, /logic\.js\?v=20261208c/);
+assert.match(index, /app\.js\?v=20261208c/);
+assert.match(index, /styles\.css\?v=20261208c/);
+assert.match(index, /sw-register\.js\?v=20261208c/);
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
 const swRegister = fs.readFileSync(path.join(root, "sw-register.js"), "utf8");
-assert.match(sw, /work-order-20261208b/);
+assert.match(sw, /work-order-20261208c/);
 assert.match(sw, /skipWaiting/);
 assert.match(sw, /clients\.claim/);
 assert.match(swRegister, /controllerchange/);
@@ -2265,5 +2265,14 @@ assert.match(app, /class: "week-goal-dots"/);
 assert.match(app, /Tap to " \+ nextLabel/);
 assert.match(styles, /\.week-goal\[data-goal-view="daily"\] \.week-goal-daily/);
 assert.match(styles, /\.week-goal-face \{\s*grid-area: 1 \/ 1;\s*transition: opacity 220ms ease;/);
+
+// Tracker amounts: daily "5.4 / 8 hrs", weekly "5.4 / 40 hrs". Whole goals drop ".0".
+assert.strictEqual(logic.formatGoalNumber(8), "8");
+assert.strictEqual(logic.formatGoalNumber(40), "40");
+assert.strictEqual(logic.formatGoalNumber(logic.dailyGoalHours(35)), "7");
+assert.strictEqual(logic.formatGoalNumber(logic.dailyGoalHours(42.5)), "8.5");
+assert.match(app, /Logic\.formatHours\(day\.flaggedTenths\) \+ " \/ " \+ Logic\.formatGoalNumber\(day\.goalHours\) \+ " hrs"/);
+assert.match(app, /paid \+ " \/ " \+ Logic\.formatGoalNumber\(model\.goal\) \+ " hrs"/);
+assert.match(styles, /\.week-goal \.week-goal-amount \{ white-space: nowrap; \}/);
 
 console.log("All logic tests passed");

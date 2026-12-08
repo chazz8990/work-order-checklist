@@ -1891,6 +1891,8 @@ button.vehicle-title.is-uncertain {
   font-variant-numeric: tabular-nums;
 }
 
+.week-goal .week-goal-amount { white-space: nowrap; }
+
 .week-goal-track {
   height: 10px;
   margin-top: 0.45rem;
