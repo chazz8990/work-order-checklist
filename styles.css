@@ -1243,6 +1243,64 @@ html.is-reordering body {
 
 .name-editor { width: 100%; padding: 0.3rem 0.45rem; font-weight: 700; }
 
+/* The name editor sits on its own row across the whole job card, out to the
+   card edge (the job keeps right padding for the drag handle). */
+.name-edit-panel {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0.45rem;
+  margin: 0.15rem 0 0.2rem;
+  padding: 0.55rem 0.6rem 0.6rem;
+  margin-right: -2.5rem;
+  border: 2px solid var(--accent);
+  border-radius: 10px;
+  background: #fff;
+  cursor: default;
+}
+
+.job.is-editing-name > .hours-button,
+.job.is-editing-name > .hours-editor {
+  display: none;
+}
+
+.job.is-editing-name > .drag-handle {
+  top: 1.6rem;
+}
+
+.name-edit-label {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.job .name-edit-panel .name-editor,
+.name-edit-panel .name-editor {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 0.45rem 0.6rem;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.name-edit-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+}
+
+.name-edit-actions .button-primary,
+.name-edit-actions .button-small {
+  width: 100%;
+  min-height: 44px;
+  text-align: center;
+}
+
+.job.is-editing-name { cursor: default; }
+
 .job .button-small {
   padding: 0.28rem 0.5rem;
   font-size: 0.85rem;
@@ -1350,6 +1408,14 @@ input.is-uncertain {
   padding: 0.22rem 0.4rem;
   font-size: 0.82rem;
   font-weight: 600;
+}
+
+/* 16px or larger so iPhone Safari does not zoom in when the field is tapped. */
+.fluids .fluid-name,
+.fluids .fluid-amount,
+.fluid-name,
+.fluid-amount {
+  font-size: 16px;
 }
 
 .fluid-name,

@@ -180,14 +180,14 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261207c/);
-assert.match(index, /logic\.js\?v=20261207c/);
-assert.match(index, /app\.js\?v=20261207c/);
-assert.match(index, /styles\.css\?v=20261207c/);
-assert.match(index, /sw-register\.js\?v=20261207c/);
+assert.match(index, /config\.js\?v=20261208a/);
+assert.match(index, /logic\.js\?v=20261208a/);
+assert.match(index, /app\.js\?v=20261208a/);
+assert.match(index, /styles\.css\?v=20261208a/);
+assert.match(index, /sw-register\.js\?v=20261208a/);
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
 const swRegister = fs.readFileSync(path.join(root, "sw-register.js"), "utf8");
-assert.match(sw, /work-order-20261207c/);
+assert.match(sw, /work-order-20261208a/);
 assert.match(sw, /skipWaiting/);
 assert.match(sw, /clients\.claim/);
 assert.match(swRegister, /controllerchange/);
@@ -473,7 +473,7 @@ const parsed = logic.parseWorkOrderText(sampleOcr, {
 assert.strictEqual(parsed.vehicle, "2025 Subaru Crosstrek Wilderness");
 assert.strictEqual(parsed.date, null);
 assert.deepStrictEqual(parsed.jobs.map((job) => job.name), [
-  "Oil change",
+  "Full synthetic oil change",
   "Spark plugs",
   "Coolant flush",
   "Transmission/CVT fluid exchange",
@@ -1245,7 +1245,7 @@ assert.strictEqual(logic.parseWorkOrderText("VEHICLE INSPECTION\n0570287 89").jo
 assert.strictEqual(logic.parseWorkOrderText("OIL CHANGE\nO37003355").jobs[0].tenths, 3);
 assert.strictEqual(logic.parseWorkOrderText("SPARK PLUGS\n1870424 55").jobs[0].tenths, 18);
 assert.deepStrictEqual(logic.parseWorkOrderText("FULL SYNTHETIC OIL CHANGE 037003355\nSPARK PLUGS 187042455").jobs.map((job) => [job.name, job.tenths]), [
-  ["Oil change", 3],
+  ["Full synthetic oil change", 3],
   ["Spark plugs", 18]
 ]);
 assert.strictEqual(logic.parseWorkOrderText("GEAR OIL 75W-90 7024341 75 1 QT\nOIL CHANGE\n037003355").jobs.length, 1);
@@ -1887,7 +1887,7 @@ assert.match(telluride, /Page 1 of 2/);
 const tellurideRead = logic.parseWorkOrderText(telluride);
 assert.strictEqual(tellurideRead.vehicle, "2021 Kia Telluride SX");
 assert.deepStrictEqual(tellurideRead.jobs.map((job) => [job.name, logic.formatHours(job.tenths), job.sourceArticle]), [
-  ["Oil change", "0.3", "037003355"],
+  ["Full synthetic oil change", "0.3", "037003355"],
   ["Tire rotation w/ balance", "0.5", "057072354"],
   ["Alignment recheck", "0.8", "087022837"],
   ["Vehicle inspection", "0.5", "057028789"]
@@ -1933,7 +1933,7 @@ const tellurideSections = {
 };
 const tellurideVision = logic.visionToParsed(tellurideSections);
 assert.deepStrictEqual(tellurideVision.jobs.map((job) => [job.name, logic.formatHours(job.tenths), job.lowConfidence]), [
-  ["Oil change", "0.3", false],
+  ["Full synthetic oil change", "0.3", false],
   ["Tire rotation w/ lifetime balance recheck", "0.5", false],
   ["Alignment recheck", "0.8", false],
   ["Vehicle inspection", "0.5", false]
@@ -1941,7 +1941,7 @@ assert.deepStrictEqual(tellurideVision.jobs.map((job) => [job.name, logic.format
 assert.strictEqual(tellurideVision.jobs.reduce((sum, job) => sum + job.tenths, 0), 21);
 const tellurideBoth = logic.ticketDraftFromReading(logic.mergeWorkOrders([logic.mergeReaderResults(tellurideVision, tellurideRead)]), "2026-12-04");
 assert.deepStrictEqual(tellurideBoth.jobs.map((job) => [job.name, job.tenths]), [
-  ["Oil change", 3],
+  ["Full synthetic oil change", 3],
   ["Tire rotation w/ lifetime balance recheck", 5],
   ["Alignment recheck", 8],
   ["Vehicle inspection", 5]
@@ -2178,5 +2178,68 @@ assert.doesNotMatch(app, /pattern:/);
 // No automatic page prompt.
 assert.doesNotMatch(app, /state\.addAnother = true/);
 assert.match(app, /class: "button-small add-page-button"/);
+
+// F-150 XL national-account layout (synthetic): the CVI header carries
+// "W/ TIRE ROTATION" (its line is a no-charge 007001119), then a full
+// synthetic non-dexos oil change. Names keep the qualifier; hours are 0.5 + 0.3.
+const cviRotation = fs.readFileSync(path.join(root, "fixtures/f150-cvi-tire-rotation.txt"), "utf8");
+const cviRotationPhone = logic.parseWorkOrderText(cviRotation);
+assert.deepStrictEqual(cviRotationPhone.jobs.map((job) => [job.name, logic.formatHours(job.tenths), job.sourceArticle]), [
+  ["CVI w/ tire rotation", "0.5", "057028789"],
+  ["Full synthetic oil change", "0.3", "037003355"]
+]);
+assert.strictEqual(cviRotationPhone.jobs.reduce((sum, job) => sum + job.tenths, 0), 8);
+const cviRotationGoogle = logic.visionToParsed({
+  vehicle: "2024 Ford F-150 XL",
+  sections: [
+    { header: "COMPLETE VEHICLE INSPECTION W/ TIRE ROTATION", lines: [
+      { text: "TIRE ROTATION - NO CHARGE", article: "007001119", id: "35" },
+      { text: "VEHICLE INSPECTION", article: "057028789", id: "35" }
+    ] },
+    { header: "FULL SYNTHETIC (NON-DEXOS) OIL CHANGE", lines: [
+      { text: "OIL FILTER", article: "7014635", id: "35" },
+      { text: "5W-30 FULL SYN UP TO 5 QTS", article: "7034628", id: "35" },
+      { text: "ADDITIONAL OIL REQUIRED", article: "7034629", id: "35" },
+      { text: "PREMIUM OIL CHANGE LABOR", article: "037003355", id: "35" }
+    ] }
+  ]
+});
+assert.deepStrictEqual(cviRotationGoogle.jobs.map((job) => [job.name, logic.formatHours(job.tenths)]), [
+  ["CVI w/ tire rotation", "0.5"],
+  ["Full synthetic oil change", "0.3"]
+]);
+[[cviRotationGoogle, cviRotationPhone], [cviRotationPhone, cviRotationGoogle]].forEach((pair) => {
+  const draft = logic.ticketDraftFromReading(logic.mergeWorkOrders([logic.mergeReaderResults(pair[0], pair[1])]), "2026-12-08");
+  assert.deepStrictEqual(draft.jobs.map((job) => [job.name, job.tenths]), [
+    ["CVI w/ tire rotation", 5],
+    ["Full synthetic oil change", 3]
+  ]);
+});
+// Old Google shape (jobs instead of sections) keeps the qualifier too.
+assert.deepStrictEqual(logic.visionToParsed({ jobs: [
+  { name: "COMPLETE VEHICLE INSPECTION W/ TIRE ROTATION", article: "057028789" },
+  { name: "FULL SYNTHETIC (NON-DEXOS) OIL CHANGE", article: "037003355" }
+] }).jobs.map((job) => [job.name, job.tenths]), [["CVI w/ tire rotation", 5], ["Full synthetic oil change", 3]]);
+// A plain CVI header stays "CVI", and rotation headers keep their own names.
+assert.strictEqual(logic.visionToParsed({ sections: [
+  { header: "COMPLETE VEHICLE INSPECTION", lines: [{ text: "VEHICLE INSPECTION", article: "057028789" }] }
+] }).jobs[0].name, "CVI");
+assert.strictEqual(logic.visionToParsed({ sections: [
+  { header: "TIRE ROTATION W/ LIFETIME BALANCE RECHECK", lines: [{ text: "LIFETIME BALANCE RECHECK LABOR", article: "057072354" }] }
+] }).jobs[0].name, "Tire rotation w/ lifetime balance recheck");
+// A plain OIL CHANGE header with a synthetic oil part line stays "Oil change".
+assert.strictEqual(logic.parseWorkOrderText("OIL CHANGE\n0W-20 FULL SYNTHETIC OIL 5 QT\n037003355").jobs[0].name, "Oil change");
+
+// Edit name on a job card: full-width row, 16px+ text, iPhone contact autofill off,
+// Save and Cancel, Enter saves.
+assert.match(app, /class: "name-edit-panel"/);
+assert.match(app, /name: "wol-job-title"/);
+assert.match(app, /autocomplete: "off",\s*autocorrect: "off",\s*autocapitalize: "words"/);
+assert.match(app, /text: "Save"/);
+assert.match(app, /class: "button-small name-edit-cancel", text: "Cancel"/);
+assert.doesNotMatch(app, /input\.addEventListener\("blur", \(\) => commit\(\)\);\s*\}\s*async function deleteTicket/);
+assert.match(styles, /\.name-edit-panel \.name-editor \{[\s\S]*?font-size: 17px/);
+assert.match(styles, /\.name-edit-panel \{[\s\S]*?grid-column: 1 \/ -1/);
+
 
 console.log("All logic tests passed");
