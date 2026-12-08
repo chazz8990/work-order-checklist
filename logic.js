@@ -924,6 +924,58 @@
     return /\bCVI\b/.test(upper) || /COMPLETE\s+VEHICLE\s+INSPECTION/.test(upper);
   }
 
+  // A bold header can carry a "W/ ..." qualifier, as in
+  // "COMPLETE VEHICLE INSPECTION W/ TIRE ROTATION". The short name keeps it.
+  function headerWithQualifier(header) {
+    const text = String(header || "").replace(/\s+/g, " ").trim();
+    const match = text.match(/^(.+?)\s+(?:W\s*\/(?!\s*O\b)|\bWITH\b)\s*(\S.*)$/i);
+    if (!match) return null;
+    const main = match[1].trim();
+    const qualifier = match[2].trim();
+    if (!main || !/[A-Za-z]/.test(qualifier)) return null;
+    return { main: main, qualifier: qualifier };
+  }
+
+  function qualifierWords(text) {
+    return foldOcr(text).split(" ").filter((word) => word && word !== "w" && word !== "with");
+  }
+
+  function withHeaderQualifier(named, header) {
+    if (!named || !named.name || named.name === UNREADABLE_JOB) return named;
+    const split = headerWithQualifier(header);
+    if (!split) return named;
+    const qualifier = titleFromHeader(split.qualifier).toLowerCase();
+    if (!qualifier) return named;
+    const nameWords = qualifierWords(named.name);
+    const qualWords = qualifierWords(split.qualifier);
+    // Already says it ("Tire rotation w/ balance"): leave the name alone.
+    if (qualWords.every((word) => nameWords.includes(word))) return named;
+    if (/\bw\//i.test(named.name)) return named;
+    return { name: named.name + " w/ " + qualifier, confident: named.confident };
+  }
+
+
+  // A header with its package price printed at the end, such as
+  // "FULL SYNTHETIC (NON-DEXOS) OIL CHANGE 140.00", is not a locked header, but
+  // it still names the job. Only the name is polished here, never the hours.
+  function headerWithoutPrice(header) {
+    return String(header || "").replace(/\s+\$?\d{1,4}\.\d{2}\s*$/, "").trim();
+  }
+
+  function polishUnlockedName(named, heading) {
+    const header = headerWithoutPrice(heading);
+    if (!named || !header || header === String(heading || "").trim()) return named;
+    if (!isFlushJobHeader(header)) return named;
+    let next = named;
+    if (isFullSyntheticOilHeader(header) && /^oil change$/i.test(cleanText(next.name))) {
+      next = { name: "Full synthetic oil change", confident: true };
+    }
+    if (isCompleteInspectionHeader(header) && !/^CVI\b/i.test(cleanText(next.name))) {
+      next = { name: "CVI", confident: true };
+    }
+    return withHeaderQualifier(next, header);
+  }
+
   function isCarCareHeader(header) {
     return /CAR\s+CARE\s+PACKAGE/i.test(header || "");
   }
@@ -978,8 +1030,26 @@
   }
 
   function nameFromHeader(header, flushLines, laborLine, article, rules) {
+    const named = nameFromHeaderBase(header, flushLines, laborLine, article, rules);
+    // A saved rename for this exact header is used as written.
+    if (applyJobNameRule(rules, header, article)) return named;
+    return withHeaderQualifier(named, header);
+  }
+
+  // Only the bold header decides "Full synthetic oil change"; an oil part line
+  // under a plain OIL CHANGE header does not.
+  function isFullSyntheticOilHeader(header) {
+    const upper = String(header || "").toUpperCase();
+    if (!/FULL\s+SYNTHETIC/.test(upper) || !/OIL\s*CHANGE/.test(upper)) return false;
+    if (/PRT-?DISC|LBR-?DISC|\$/.test(upper)) return false;
+    if (/DEXOS/.test(upper) && !/NON[-\s]*DEXOS/.test(upper)) return false;
+    return true;
+  }
+
+  function nameFromHeaderBase(header, flushLines, laborLine, article, rules) {
     const ruled = applyJobNameRule(rules, header, article);
     if (ruled) return { name: ruled, confident: true };
+    if (isFullSyntheticOilHeader(header)) return { name: "Full synthetic oil change", confident: true };
     if (isCarCareHeader(header)) return { name: "Car care package w/ rotate", confident: true };
     if (isCompleteInspectionHeader(header)) return { name: "CVI", confident: true };
     const specific = specificLaborName(laborLine) || specificLaborName(header);
@@ -2267,12 +2337,14 @@
         if (!partsForNextJob) addFluids(openJob, partLines);
         let first = null;
         labor.forEach((item) => {
-          let named = headerLocked
-            ? nameFromHeader(heading, flushLines, line, item.digits, nameRules)
-            : normalizeJobName(block.concat(line).join(" "), friendlyJobName(heading, line), line, item.digits, heading);
-          if (!headerLocked) {
+          let named;
+          if (headerLocked) {
+            named = nameFromHeader(heading, flushLines, line, item.digits, nameRules);
+          } else {
+            named = normalizeJobName(block.concat(line).join(" "), friendlyJobName(heading, line), line, item.digits, heading);
             const ruled = applyJobNameRule(nameRules, heading || line, item.digits);
             if (ruled) named = { name: ruled, confident: true };
+            else named = polishUnlockedName(named, heading);
           }
           named = settleJobName(named);
           if (!named.name || named.name === UNREADABLE_JOB) return;
@@ -2688,7 +2760,7 @@
       if (hours == null) return;
       const name = cleanText(job && job.name);
       if (!name) return;
-      const known = knownShopName(name);
+      const known = isFullSyntheticOilHeader(name) ? "Full synthetic oil change" : knownShopName(name);
       const upper = name.toUpperCase();
       let mapped = known || name;
       if (!known && /STANDARD\s+WHEEL\s+ALIGNMENT/.test(upper) && !/RECHECK|\bCHECK\b|\bCHK\b/.test(upper)) mapped = "Standard wheel alignment";
@@ -2697,10 +2769,10 @@
       else if (!known && /ALIGN/.test(upper) && /RECHECK/.test(upper)) mapped = "Alignment recheck";
       else if (!known && /ALIGN/.test(upper) && /\b(?:CHECK|CHK)\b/.test(upper)) mapped = "Alignment check";
       else if (!known && /ALIGN/.test(upper)) mapped = "Alignment";
+      else if (!known && (/\bCVI\b/.test(upper) || /COMPLETE\s+VEHICLE\s+INSPECTION/.test(upper))) mapped = "CVI";
       else if (!known && /LIFETIME/.test(upper) && /ROTAT/.test(upper) && /BALANCE/.test(upper)) mapped = "Tire rotation w/ lifetime balance recheck";
       else if (!known && /ROTAT/.test(upper) && /BALANCE/.test(upper)) mapped = "Tire rotation w/ balance";
       else if (!known && /ROTAT/.test(upper)) mapped = "Tire rotation";
-      else if (!known && (/\bCVI\b/.test(upper) || /COMPLETE\s+VEHICLE\s+INSPECTION/.test(upper))) mapped = "CVI";
       else if (!known && /CAR\s+CARE/.test(upper)) mapped = "Car care package w/ rotate";
       else if (!known && /COURTESY/.test(upper)) mapped = "Courtesy check";
       if (mapped === name) {
@@ -2712,6 +2784,7 @@
         }
       }
       if (mapped === UNREADABLE_JOB || /^unreadable job/i.test(mapped) || isGibberishText(mapped)) return;
+      mapped = withHeaderQualifier({ name: mapped, confident: true }, name).name;
       const tenths = Math.round(hours * 10);
       jobs.push({
         name: mapped,

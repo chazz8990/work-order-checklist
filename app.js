@@ -909,7 +909,7 @@
       }));
       menuItems.push(account);
     }
-    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(80) }));
+    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(81) }));
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
       el("a", { class: "brand", href: "#", "aria-label": "Flagged time" }, [
@@ -2347,37 +2347,84 @@
     return button;
   }
 
-  function beginNameEdit(ticket, job, row) {
-    const nameNode = row.querySelector(".job-name");
-    if (!nameNode) return;
-    const input = el("input", {
-      class: "name-editor",
+  function nameEditorAttributes(placeholder) {
+    // A made-up name and autocomplete off keep iOS from offering contact autofill.
+    return {
       type: "text",
+      name: "wol-job-title",
+      autocomplete: "off",
+      autocorrect: "off",
+      autocapitalize: "words",
+      spellcheck: "false",
+      enterkeyhint: "done",
+      placeholder: placeholder || null
+    };
+  }
+
+  function beginNameEdit(ticket, job, row) {
+    const open = row.querySelector(".name-edit-panel");
+    if (open) {
+      const field = open.querySelector(".name-editor");
+      if (field) field.focus();
+      return;
+    }
+    const input = el("input", Object.assign({
+      class: "name-editor",
       maxlength: "160",
       value: job.name,
       "aria-label": "Job name"
-    });
-    nameNode.replaceWith(input);
-    input.focus();
-    input.select();
+    }, nameEditorAttributes("")));
+    const save = el("button", { type: "submit", class: "button-primary name-edit-save", text: "Save" });
+    const cancel = el("button", { type: "button", class: "button-small name-edit-cancel", text: "Cancel" });
+    const panel = el("form", {
+      class: "name-edit-panel",
+      novalidate: true,
+      "aria-label": "Edit job name"
+    }, [
+      el("p", { class: "name-edit-label", text: "Edit name" }),
+      input,
+      el("div", { class: "name-edit-actions" }, [save, cancel])
+    ]);
+    const check = row.querySelector(".job-check");
+    if (check) check.insertAdjacentElement("afterend", panel);
+    else row.prepend(panel);
+    row.classList.add("is-editing-name");
     let closed = false;
-    function restore() {
-      const span = el("span", { class: "job-name", text: job.name });
-      input.replaceWith(span);
+    function close() {
+      closed = true;
+      row.classList.remove("is-editing-name");
+      panel.remove();
     }
+    function selectAll() {
+      input.focus({ preventScroll: false });
+      try {
+        input.setSelectionRange(0, input.value.length);
+      } catch (error) {
+        input.select();
+      }
+    }
+    selectAll();
+    // iOS can drop the selection when the keyboard opens; set it again shortly after.
+    setTimeout(() => {
+      if (!closed && document.activeElement === input) {
+        try { input.setSelectionRange(0, input.value.length); } catch (error) { /* ignore */ }
+      }
+    }, 60);
     async function commit() {
       if (closed) return;
       const name = Logic.cleanText(input.value);
       if (!name) {
         setError("Enter a job name.");
+        selectAll();
         return;
       }
       if (name === job.name) {
-        closed = true;
-        restore();
+        setError("");
+        close();
         return;
       }
       closed = true;
+      save.disabled = true;
       try {
         await saveJobPatch(ticket, job, { name }, () => {
           job.name = name;
@@ -2391,12 +2438,20 @@
           });
         }
         clearReadJob(ticket, job);
-        restore();
+        const span = row.querySelector(".job-name");
+        if (span) span.textContent = job.name;
+        close();
       } catch (error) {
         closed = false;
-        input.focus();
+        save.disabled = false;
+        selectAll();
       }
     }
+    panel.addEventListener("submit", (event) => {
+      event.preventDefault();
+      stopToggle(event);
+      commit();
+    });
     input.addEventListener("keydown", (event) => {
       stopToggle(event);
       if (event.key === "Enter") {
@@ -2404,14 +2459,18 @@
         commit();
       }
       if (event.key === "Escape") {
-        closed = true;
         setError("");
-        restore();
+        close();
       }
     });
-    input.addEventListener("click", stopToggle);
-    input.addEventListener("mousedown", stopToggle);
-    input.addEventListener("blur", () => commit());
+    cancel.addEventListener("click", (event) => {
+      stopToggle(event);
+      setError("");
+      close();
+    });
+    panel.addEventListener("click", stopToggle);
+    panel.addEventListener("mousedown", stopToggle);
+    // No save on blur: tapping Cancel or anywhere else must not save by accident.
   }
 
   async function deleteTicket(ticket) {
@@ -2969,8 +3028,12 @@
     const input = el("input", {
       class: "vehicle-editor",
       type: "text",
+      name: "wol-vehicle",
       maxlength: "120",
       value: ticket.vehicle,
+      autocomplete: "off",
+      autocorrect: "off",
+      spellcheck: "false",
       "aria-label": "Vehicle"
     });
     title.replaceWith(input);
@@ -3100,14 +3163,11 @@
     });
     const jobList = el("div", { class: "job-list" }, rows);
     enableJobDrag(jobList, ".job", () => saveJobOrder(ticket, jobList));
-    const newName = el("input", {
+    const newName = el("input", Object.assign({
       class: "job-name-input",
-      type: "text",
       maxlength: "160",
-      placeholder: "Job name",
-      autocomplete: "off",
       "aria-label": "New job name"
-    });
+    }, nameEditorAttributes("Job name")));
     const newHours = el("input", {
       class: "job-hours-input",
       type: "text",
@@ -4165,9 +4225,11 @@
     const vehicleInput = el("input", {
       id: "vehicle",
       type: "text",
+      name: "wol-vehicle",
       maxlength: "120",
       required: true,
       autocomplete: "off",
+      autocorrect: "off",
       spellcheck: "false",
       placeholder: "Year make model"
     });
@@ -4297,15 +4359,11 @@
 
     function addRow(fluids) {
       const row = el("div", { class: "edit-job" }, [
-        el("input", {
+        el("input", Object.assign({
           class: "job-name-input",
-          type: "text",
           maxlength: "160",
-          placeholder: "Job name",
-          autocomplete: "off",
-          spellcheck: "false",
           "aria-label": "Job name"
-        }),
+        }, nameEditorAttributes("Job name"))),
         el("input", {
           class: "job-hours-input",
           type: "text",
