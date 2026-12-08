@@ -180,14 +180,14 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261208c/);
-assert.match(index, /logic\.js\?v=20261208c/);
-assert.match(index, /app\.js\?v=20261208c/);
-assert.match(index, /styles\.css\?v=20261208c/);
-assert.match(index, /sw-register\.js\?v=20261208c/);
+assert.match(index, /config\.js\?v=20261208d/);
+assert.match(index, /logic\.js\?v=20261208d/);
+assert.match(index, /app\.js\?v=20261208d/);
+assert.match(index, /styles\.css\?v=20261208d/);
+assert.match(index, /sw-register\.js\?v=20261208d/);
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
 const swRegister = fs.readFileSync(path.join(root, "sw-register.js"), "utf8");
-assert.match(sw, /work-order-20261208c/);
+assert.match(sw, /work-order-20261208d/);
 assert.match(sw, /skipWaiting/);
 assert.match(sw, /clients\.claim/);
 assert.match(swRegister, /controllerchange/);
@@ -2274,5 +2274,25 @@ assert.strictEqual(logic.formatGoalNumber(logic.dailyGoalHours(42.5)), "8.5");
 assert.match(app, /Logic\.formatHours\(day\.flaggedTenths\) \+ " \/ " \+ Logic\.formatGoalNumber\(day\.goalHours\) \+ " hrs"/);
 assert.match(app, /paid \+ " \/ " \+ Logic\.formatGoalNumber\(model\.goal\) \+ " hrs"/);
 assert.match(styles, /\.week-goal \.week-goal-amount \{ white-space: nowrap; \}/);
+
+// Past weeks: Home keeps the current pay week; earlier credited weeks go under Past weeks.
+assert.strictEqual(logic.currentPayWeekSunday(new Date("2026-12-08T18:00:00Z")), "2026-12-06");
+assert.strictEqual(logic.payWeekRangeShort("2026-11-29"), "Nov 30 \u2013 Dec 5");
+assert.strictEqual(logic.payWeekRangeShort("2026-11-22"), "Nov 23 \u2013 28");
+const pastTickets = [
+  { id: "p1", date: "2026-12-08", vehicle: "A", completedAt: "2026-12-08T20:00:00Z", jobs: [{ tenths: 8 }] },
+  { id: "p2", date: "2026-12-01", vehicle: "B", completedAt: "2026-12-02T20:00:00Z", jobs: [{ tenths: 67 }] },
+  { id: "p3", date: "2026-12-04", vehicle: "C", rtiAt: "2026-12-04T20:00:00Z", jobs: [{ tenths: 12 }] },
+  { id: "p4", date: "2026-11-24", vehicle: "D", completedAt: "2026-11-25T20:00:00Z", jobs: [{ tenths: 30 }] }
+];
+assert.deepStrictEqual(logic.paidWeeks(pastTickets).map((week) => [week.sunday, week.paidTenths, week.completedTenths, week.rtiTenths]), [
+  ["2026-12-06", 8, 8, 0],
+  ["2026-11-29", 79, 67, 12],
+  ["2026-11-22", 30, 30, 0]
+]);
+assert.match(app, /const isCurrent = \(week\) => !currentSunday \|\| week\.sunday >= currentSunday/);
+assert.match(app, /const isPast = \(week\) => Boolean\(currentSunday\) && week\.sunday < currentSunday/);
+assert.match(app, /class: "past-weeks-title", text: "Past weeks"/);
+assert.doesNotMatch(app, /href: "#weeks"/);
 
 console.log("All logic tests passed");

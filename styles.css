@@ -2226,3 +2226,72 @@ html.has-side-band .ticket-summary {
 @media (prefers-reduced-motion: reduce) {
   .job:active { transform: none; }
 }
+
+/* Past weeks on Home, after this week's paid sections. */
+.past-weeks { margin: 0.4rem 0 1.4rem; }
+
+.past-weeks-summary,
+.past-week-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 48px;
+  padding: 0.45rem 0.8rem;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  font-weight: 800;
+  cursor: pointer;
+  list-style: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.past-weeks-summary::-webkit-details-marker,
+.past-week-summary::-webkit-details-marker { display: none; }
+
+.past-weeks-title { flex: 1 1 auto; font-size: 1.05rem; }
+
+.past-weeks-count {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.past-chevron {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  transition: transform 180ms ease;
+}
+
+.past-weeks[open] > .past-weeks-summary .past-chevron,
+.past-week[open] > .past-week-summary .past-chevron { transform: rotate(90deg); }
+
+.past-weeks-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0 0.6rem;
+}
+
+.past-week-summary { background: #fff; }
+
+.past-week-range { flex: 1 1 auto; }
+
+.past-week-total {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.past-week > .section-title { margin-top: 0.7rem; }
+.past-week > .week { margin: 0.3rem 0 0.6rem; }
+
+.past-week-range { display: grid; gap: 0.1rem; min-width: 0; }
+.past-week-split,
+.past-week-kind {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.past-week-kind { margin: 0.5rem 0 0.35rem; }
+.past-week-group { margin: 0.2rem 0 0.4rem; }
