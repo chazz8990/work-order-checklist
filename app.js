@@ -911,7 +911,7 @@
       }));
       menuItems.push(account);
     }
-    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(83) }));
+    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(84) }));
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
       el("a", { class: "brand", href: "#", "aria-label": "Flagged time" }, [
@@ -1551,9 +1551,96 @@
       waiting.forEach((ticket) => section.append(historyTicketLink(ticket)));
       blocks.push(section);
     }
-    appendPaidSections(blocks, "RTI", Logic.groupRtiByPayWeek(state.tickets), paid, "RTI");
-    appendPaidSections(blocks, "Completed", Logic.groupCompletedByPayWeek(state.tickets), paid, "Completed");
+    const currentSunday = Logic.currentPayWeekSunday(new Date());
+    const isCurrent = (week) => !currentSunday || week.sunday >= currentSunday;
+    const isPast = (week) => Boolean(currentSunday) && week.sunday < currentSunday;
+    appendPaidSections(blocks, "RTI", Logic.groupRtiByPayWeek(state.tickets).filter(isCurrent), paid, "RTI");
+    appendPaidSections(blocks, "Completed", Logic.groupCompletedByPayWeek(state.tickets).filter(isCurrent), paid, "Completed");
+    const past = pastWeeksDisclosure(
+      Logic.groupRtiByPayWeek(state.tickets).filter(isPast),
+      Logic.groupCompletedByPayWeek(state.tickets).filter(isPast),
+      paid
+    );
+    if (past) blocks.push(past);
     return blocks;
+  }
+
+  // Past weeks on Home: one collapsed row after this week's paid sections.
+  // Expanding it lists prior weeks, newest first; each week expands its tickets.
+  let pastWeeksOpen = false;
+  const openPastWeeks = new Set();
+
+  function pastChevron() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "past-chevron");
+    svg.setAttribute("viewBox", "0 0 20 20");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", "M7.5 5 12.5 10 7.5 15");
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "2.4");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.append(path);
+    return svg;
+  }
+
+  function pastWeeksDisclosure(rtiWeeks, completedWeeks, paid) {
+    const sundays = [];
+    rtiWeeks.concat(completedWeeks).forEach((week) => {
+      if (!sundays.includes(week.sunday)) sundays.push(week.sunday);
+    });
+    if (!sundays.length) return null;
+    sundays.sort((a, b) => b.localeCompare(a));
+    const details = el("details", { class: "past-weeks", open: pastWeeksOpen });
+    details.append(el("summary", { class: "past-weeks-summary" }, [
+      el("span", { class: "past-weeks-title", text: "Past weeks" }),
+      el("span", { class: "past-weeks-count", text: sundays.length + (sundays.length === 1 ? " week" : " weeks") }),
+      pastChevron()
+    ]));
+    details.addEventListener("toggle", () => {
+      pastWeeksOpen = details.open;
+    });
+    const list = el("div", { class: "past-weeks-list" });
+    sundays.forEach((sunday) => {
+      const totals = paid.get(sunday) || { paidTenths: 0, completedTenths: 0, rtiTenths: 0 };
+      const week = el("details", { class: "past-week", open: openPastWeeks.has(sunday) });
+      week.append(el("summary", { class: "past-week-summary" }, [
+        el("span", { class: "past-week-range" }, [
+          el("span", { class: "past-week-dates", text: Logic.payWeekRangeShort(sunday) }),
+          (totals.completedTenths > 0 && totals.rtiTenths > 0) ? el("span", {
+            class: "past-week-split",
+            text: "Completed " + Logic.formatHours(totals.completedTenths) + " · RTI " + Logic.formatHours(totals.rtiTenths)
+          }) : null
+        ]),
+        el("span", { class: "past-week-total", text: Logic.formatHours(totals.paidTenths) + " hrs" }),
+        pastChevron()
+      ]));
+      week.addEventListener("toggle", () => {
+        if (week.open) openPastWeeks.add(sunday);
+        else openPastWeeks.delete(sunday);
+      });
+      const rti = rtiWeeks.find((item) => item.sunday === sunday);
+      const completed = completedWeeks.find((item) => item.sunday === sunday);
+      const both = Boolean(rti && completed);
+      [["RTI", rti], ["Completed", completed]].forEach((pair) => {
+        const group = pair[1];
+        if (!group) return;
+        const section = el("section", { class: "week past-week-group" });
+        if (both) {
+          section.append(el("p", {
+            class: "past-week-kind",
+            text: pair[0] + " " + Logic.formatHours(group.totalTenths) + " hrs"
+          }));
+        }
+        group.tickets.forEach((ticket) => section.append(historyTicketLink(ticket)));
+        week.append(section);
+      });
+      list.append(week);
+    });
+    details.append(list);
+    return details;
   }
 
   function appendPaidSections(blocks, title, weeks, paid, kindLabel) {

@@ -486,6 +486,27 @@
     return weeks;
   }
 
+  // Short week range for the Past weeks list: "Nov 30 \u2013 Dec 5".
+  function payWeekRangeShort(sundayIso) {
+    const monday = parseCivilDate(addDays(sundayIso, 1));
+    const saturday = parseCivilDate(addDays(sundayIso, 6));
+    if (!monday || !saturday) return "";
+    const start = MONTHS_SHORT[monday.month - 1] + " " + monday.day;
+    const endMonth = MONTHS_SHORT[saturday.month - 1];
+    if (monday.year !== saturday.year) {
+      return start + ", " + monday.year + " \u2013 " + endMonth + " " + saturday.day + ", " + saturday.year;
+    }
+    const end = monday.month === saturday.month ? String(saturday.day) : endMonth + " " + saturday.day;
+    return start + " \u2013 " + end;
+  }
+
+  // Home shows the week we are in now; earlier credited weeks go under
+  // Past weeks. The current week is the pay week of "now" (Chicago).
+  function currentPayWeekSunday(now) {
+    const week = payWeekForInstant(now || new Date());
+    return week ? week.sunday : "";
+  }
+
   function groupCompletedByPayWeek(tickets) {
     return groupCreditedByPayWeek(tickets, "completed");
   }
@@ -3540,6 +3561,8 @@
     ticketList,
     statusLabel,
     paidWeeks,
+    payWeekRangeShort,
+    currentPayWeekSunday,
     weekHours,
     dayHours,
     dailyGoalHours,
