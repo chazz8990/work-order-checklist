@@ -911,7 +911,7 @@
       }));
       menuItems.push(account);
     }
-    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(82) }));
+    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(83) }));
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
       el("a", { class: "brand", href: "#", "aria-label": "Flagged time" }, [
@@ -1378,7 +1378,7 @@
       const dailyKids = [
         el("div", { class: "week-goal-row" }, [
           el("span", { text: compact ? "Today" : "Flagged today" }),
-          el("strong", { text: Logic.formatHours(day.flaggedTenths) + " hrs" })
+          el("strong", { class: "week-goal-amount", text: Logic.formatHours(day.flaggedTenths) + " / " + Logic.formatGoalNumber(day.goalHours) + " hrs" })
         ]),
         el("div", { class: "week-goal-track", "aria-hidden": "true" }, [dailyFill])
       ];
@@ -1392,7 +1392,7 @@
     const kids = [
       el("div", { class: "week-goal-row" }, [
         el("span", { text: compact ? "Flagged" : "Flagged this week" }),
-        el("strong", { text: paid + " hrs" })
+        el("strong", { class: "week-goal-amount", text: paid + " / " + Logic.formatGoalNumber(model.goal) + " hrs" })
       ]),
       el("div", { class: "week-goal-track", "aria-hidden": "true" }, [fill])
     ];
@@ -1456,7 +1456,7 @@
         + " hrs daily goal. " + Logic.formatHours(day.openTenths) + " hrs open today";
       nextLabel = "show the week";
     } else if (goalView === "weekly") {
-      label = "Flagged this week: " + paid + " hrs";
+      label = "Flagged this week: " + paid + " of " + Logic.formatGoalNumber(goal) + " hrs weekly goal";
       nextLabel = "show the countdown";
     } else {
       label = "Countdown. " + (status.next
