@@ -251,6 +251,7 @@
       completedAt: row.completed_at || null,
       pausedAt: row.paused_at || null,
       rtiAt: row.rti_at || null,
+      createdAt: row.created_at || null,
       jobs
     };
   }
@@ -286,8 +287,8 @@
       },
       async listTickets() {
         const order = { ascending: false };
-        const withFluids = "id, ticket_date, vehicle, completed_at, paused_at, rti_at, ticket_jobs (id, position, name, hours, checked, checked_at, fluids)";
-        const plain = "id, ticket_date, vehicle, completed_at, paused_at, rti_at, ticket_jobs (id, position, name, hours, checked, checked_at)";
+        const withFluids = "id, ticket_date, vehicle, completed_at, paused_at, rti_at, created_at, ticket_jobs (id, position, name, hours, checked, checked_at, fluids)";
+        const plain = "id, ticket_date, vehicle, completed_at, paused_at, rti_at, created_at, ticket_jobs (id, position, name, hours, checked, checked_at)";
         let result = await client.from("tickets").select(withFluids).order("ticket_date", order);
         if (result.error && Logic.isMissingFluidsColumn(result.error.message)) {
           result = await client.from("tickets").select(plain).order("ticket_date", order);
@@ -540,6 +541,7 @@
             completed_at: input.completedAt || null,
             paused_at: null,
             rti_at: input.rtiAt || null,
+            created_at: new Date().toISOString(),
             ticket_jobs: []
           });
         }
@@ -589,6 +591,7 @@
           completed_at: input.completedAt || null,
           paused_at: null,
           rti_at: input.rtiAt || null,
+          created_at: new Date().toISOString(),
           ticket_jobs: jobRows
         });
       },
@@ -911,7 +914,7 @@
       }));
       menuItems.push(account);
     }
-    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(84) }));
+    menuItems.push(el("p", { class: "menu-version", text: Logic.releaseLabel(85) }));
     if (menuItems.length) actions.push(menuControl(menuItems));
     return el("header", { class: "topbar" }, [
       el("a", { class: "brand", href: "#", "aria-label": "Flagged time" }, [
@@ -1226,6 +1229,22 @@
     return shell(form, { narrow: true });
   }
 
+  function jobTimeNode(ticket, job) {
+    return el("span", { class: "job-time", text: Logic.jobCheckTime(job, ticket.date) });
+  }
+
+  function paintJobTime(ticket, job, row) {
+    const label = row && row.querySelector(".job-check");
+    if (!label) return;
+    const text = Logic.jobCheckTime(job, ticket.date);
+    let node = label.querySelector(".job-time");
+    if (!node) {
+      node = el("span", { class: "job-time" });
+      label.append(node);
+    }
+    node.textContent = text;
+  }
+
   function historyTicketLink(ticket) {
     return el("div", {
       class: "ticket-link",
@@ -1236,6 +1255,7 @@
         dateTap(ticket, { short: true }),
         " · " + Logic.progressLabel(ticket)
       ]),
+      Logic.ticketTimeLine(ticket) ? el("span", { class: "ticket-times", text: Logic.ticketTimeLine(ticket) }) : null,
       el("a", {
         class: "hrs ticket-open",
         href: "#" + ticket.id,
@@ -1634,7 +1654,7 @@
             text: pair[0] + " " + Logic.formatHours(group.totalTenths) + " hrs"
           }));
         }
-        group.tickets.forEach((ticket) => section.append(historyTicketLink(ticket)));
+        Logic.sortClosedTickets(group.tickets).forEach((ticket) => section.append(historyTicketLink(ticket)));
         week.append(section);
       });
       list.append(week);
@@ -1659,7 +1679,7 @@
           el("p", { class: "week-total", text: kindLabel + " " + Logic.formatHours(week.totalTenths) + " hrs" })
         ])
       ]);
-      week.tickets.forEach((ticket) => section.append(historyTicketLink(ticket)));
+      Logic.sortClosedTickets(week.tickets).forEach((ticket) => section.append(historyTicketLink(ticket)));
       blocks.push(section);
     });
   }
@@ -1989,6 +2009,7 @@
       if (box) box.checked = job.checked;
       const name = row.querySelector(".job-name");
       if (name) name.textContent = job.name;
+      paintJobTime(ticket, job, row);
       const hoursButton = row.querySelector(".hours-button");
       if (hoursButton) hoursButton.textContent = Logic.formatHours(job.tenths) + " hrs";
     }
@@ -2042,6 +2063,7 @@
     job.checked = next;
     job.checkedAt = next ? new Date().toISOString() : null;
     row.classList.toggle("is-checked", next);
+    paintJobTime(ticket, job, row);
     paintTotals(ticket);
     arrangeChecklist(row.closest(".job-list"), ticket.jobs);
     setStatus("Saving…");
@@ -2056,6 +2078,7 @@
       if (inflight.get(job.id) !== seq) return;
       job.checked = !next;
       job.checkedAt = previousAt;
+      paintJobTime(ticket, job, row);
       paintTicket(ticket);
       arrangeChecklist(row.closest(".job-list"), ticket.jobs);
       setStatus("");
@@ -3252,7 +3275,8 @@
       }, [
         el("label", { class: "job-check" }, [
           box,
-          el("span", { class: "job-name", text: job.name })
+          el("span", { class: "job-name", text: job.name }),
+          jobTimeNode(ticket, job)
         ]),
         hoursButton(ticket, job),
         dragHandle(),

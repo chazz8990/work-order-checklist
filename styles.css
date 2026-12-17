@@ -2295,3 +2295,23 @@ html.has-side-band .ticket-summary {
 }
 .past-week-kind { margin: 0.5rem 0 0.35rem; }
 .past-week-group { margin: 0.2rem 0 0.4rem; }
+
+/* Start / close times on ticket cards. */
+.ticket-times {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Check time beside a checked job. */
+.job-time {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.job-time:empty { display: none; }
