@@ -180,14 +180,14 @@ assert.match(app, /emailRedirectTo: Logic\.SITE_URL/);
 assert.match(app, /invite_code: inviteCode/);
 
 const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-assert.match(index, /config\.js\?v=20261208d/);
-assert.match(index, /logic\.js\?v=20261208d/);
-assert.match(index, /app\.js\?v=20261208d/);
-assert.match(index, /styles\.css\?v=20261208d/);
-assert.match(index, /sw-register\.js\?v=20261208d/);
+assert.match(index, /config\.js\?v=20261217a/);
+assert.match(index, /logic\.js\?v=20261217a/);
+assert.match(index, /app\.js\?v=20261217a/);
+assert.match(index, /styles\.css\?v=20261217a/);
+assert.match(index, /sw-register\.js\?v=20261217a/);
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
 const swRegister = fs.readFileSync(path.join(root, "sw-register.js"), "utf8");
-assert.match(sw, /work-order-20261208d/);
+assert.match(sw, /work-order-20261217a/);
 assert.match(sw, /skipWaiting/);
 assert.match(sw, /clients\.claim/);
 assert.match(swRegister, /controllerchange/);
@@ -2294,5 +2294,47 @@ assert.match(app, /const isCurrent = \(week\) => !currentSunday \|\| week\.sunda
 assert.match(app, /const isPast = \(week\) => Boolean\(currentSunday\) && week\.sunday < currentSunday/);
 assert.match(app, /class: "past-weeks-title", text: "Past weeks"/);
 assert.doesNotMatch(app, /href: "#weeks"/);
+
+// 0.85 timestamps (synthetic). Chicago time; date only when not the ticket's date.
+assert.strictEqual(logic.formatStamp("2026-12-17T15:05:00Z", "2026-12-17"), "9:05 AM");
+assert.strictEqual(logic.formatStamp("2026-12-17T17:20:00Z", "2026-12-17"), "11:20 AM");
+assert.strictEqual(logic.formatStamp("2026-12-17T18:00:00Z", "2026-12-17"), "12:00 PM");
+assert.strictEqual(logic.formatStamp("2026-12-17T06:00:00Z", "2026-12-17"), "12:00 AM");
+assert.strictEqual(logic.formatStamp("2026-12-10T16:00:00Z", "2026-12-09"), "Dec 10, 10:00 AM");
+assert.strictEqual(logic.formatStamp("2026-12-18T03:30:00Z", "2026-12-17"), "9:30 PM");
+assert.strictEqual(logic.formatStamp("2026-12-18T07:30:00Z", "2026-12-17"), "Dec 18, 1:30 AM");
+assert.strictEqual(logic.formatStamp(null, "2026-12-17"), "");
+assert.strictEqual(logic.formatStamp("not a time", "2026-12-17"), "");
+const stampOpen = { date: "2026-12-17", createdAt: "2026-12-17T14:30:00Z", jobs: [] };
+const stampClosed = { date: "2026-12-17", createdAt: "2026-12-17T15:05:00Z", completedAt: "2026-12-17T17:20:00Z", jobs: [] };
+const stampRti = { date: "2026-12-09", createdAt: "2026-12-09T15:00:00Z", rtiAt: "2026-12-10T16:00:00Z", jobs: [] };
+const stampOld = { date: "2026-12-11", completedAt: "2026-12-11T18:00:00Z", jobs: [] };
+const stampNothing = { date: "2026-12-11", jobs: [] };
+assert.strictEqual(logic.ticketTimeLine(stampOpen), "Started 8:30 AM");
+assert.strictEqual(logic.ticketTimeLine(stampClosed), "Started 9:05 AM \u00b7 Closed 11:20 AM");
+assert.strictEqual(logic.ticketTimeLine(stampRti), "Started 9:00 AM \u00b7 Closed Dec 10, 10:00 AM");
+assert.strictEqual(logic.ticketTimeLine(stampOld), "Closed 12:00 PM");
+assert.strictEqual(logic.ticketTimeLine(stampNothing), "");
+assert.strictEqual(logic.ticketTimeLine({ date: "2026-12-11", completedAt: "2026-12-11T18:00:00Z", rtiAt: null, pausedAt: "x", jobs: [] }), "Closed 12:00 PM");
+assert.strictEqual(logic.jobCheckTime({ checked: true, checkedAt: "2026-12-17T16:42:00Z" }, "2026-12-17"), "10:42 AM");
+assert.strictEqual(logic.jobCheckTime({ checked: false, checkedAt: "2026-12-17T16:42:00Z" }, "2026-12-17"), "");
+assert.strictEqual(logic.jobCheckTime({ checked: true, checkedAt: null }, "2026-12-17"), "");
+// Closed cards: close time newest first; no time after, by ticket date.
+const closedA = { id: "a", date: "2026-12-08", completedAt: "2026-12-08T19:00:00Z" };
+const closedB = { id: "b", date: "2026-12-10", completedAt: "2026-12-10T20:15:00Z" };
+const closedC = { id: "c", date: "2026-12-11", rtiAt: "2026-12-11T18:00:00Z" };
+const closedD = { id: "d", date: "2026-12-12" };
+const closedE = { id: "e", date: "2026-12-09" };
+assert.deepStrictEqual(logic.sortClosedTickets([closedA, closedD, closedB, closedE, closedC]).map((t) => t.id), ["c", "b", "a", "d", "e"]);
+// Open tickets: newest ticket date, then created time.
+assert.deepStrictEqual(logic.openTickets([
+  { id: "o1", date: "2026-12-16", createdAt: "2026-12-16T15:00:00Z", vehicle: "A", jobs: [] },
+  { id: "o2", date: "2026-12-17", createdAt: "2026-12-17T16:00:00Z", vehicle: "B", jobs: [] },
+  { id: "o3", date: "2026-12-17", createdAt: "2026-12-17T14:00:00Z", vehicle: "C", jobs: [] }
+]).map((t) => t.id), ["o3", "o2", "o1"]);
+assert.match(app, /created_at/);
+assert.match(app, /class: "ticket-times"/);
+assert.match(app, /class: "job-time"/);
+assert.match(app, /Logic\.sortClosedTickets\(week\.tickets\)/);
 
 console.log("All logic tests passed");

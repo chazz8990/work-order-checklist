@@ -227,9 +227,7 @@
   }
 
   function ticketsIn(tickets, list) {
-    return (tickets || []).filter((ticket) => ticketList(ticket) === list).slice().sort((a, b) => {
-      return b.date.localeCompare(a.date) || a.vehicle.localeCompare(b.vehicle);
-    });
+    return (tickets || []).filter((ticket) => ticketList(ticket) === list).slice().sort(compareOpenTickets);
   }
 
   function tenthsIn(tickets, list) {
@@ -487,6 +485,85 @@
   }
 
   // Short week range for the Past weeks list: "Nov 30 \u2013 Dec 5".
+  function instantMs(value) {
+    if (!value) return null;
+    const ms = new Date(value).getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+
+  // "9:05 AM" in Chicago, with the date ("Dec 9, 9:05 AM") only when the
+  // Chicago day is not the ticket's own date.
+  function formatStamp(instant, ticketDate) {
+    const ms = instantMs(instant);
+    if (ms == null) return "";
+    const when = new Date(ms);
+    const parts = chicagoParts(when);
+    let hour = parts.hour % 12;
+    if (hour === 0) hour = 12;
+    const time = hour + ":" + String(parts.minute).padStart(2, "0") + " " + (parts.hour < 12 ? "AM" : "PM");
+    if (ticketDate && parts.date !== ticketDate) {
+      const civil = parseCivilDate(parts.date);
+      if (civil) return MONTHS_SHORT[civil.month - 1] + " " + civil.day + ", " + time;
+    }
+    return time;
+  }
+
+  // When the ticket was closed: RTI time, else Completed time.
+  function ticketClosedAt(ticket) {
+    if (!ticket) return null;
+    if (instantMs(ticket.rtiAt) != null) return ticket.rtiAt;
+    if (instantMs(ticket.completedAt) != null) return ticket.completedAt;
+    return null;
+  }
+
+  // Card line: "Started 9:05 AM \u00b7 Closed 11:20 AM". Open or waiting
+  // tickets show only "Started ...". Missing times are left out, never made up.
+  function ticketTimeLine(ticket) {
+    if (!ticket) return "";
+    const parts = [];
+    const started = formatStamp(ticket.createdAt, ticket.date);
+    if (started) parts.push("Started " + started);
+    const list = ticketList(ticket);
+    if (list === "rti" || list === "completed") {
+      const closed = formatStamp(ticketClosedAt(ticket), ticket.date);
+      if (closed) parts.push("Closed " + closed);
+    }
+    return parts.join(" \u00b7 ");
+  }
+
+  // Small grey check time beside a checked job. Unchecked jobs show nothing.
+  function jobCheckTime(job, ticketDate) {
+    if (!job || !job.checked) return "";
+    return formatStamp(job.checkedAt, ticketDate);
+  }
+
+  function compareCreated(a, b) {
+    const ca = instantMs(a && a.createdAt);
+    const cb = instantMs(b && b.createdAt);
+    if (ca != null && cb != null && ca !== cb) return ca - cb;
+    if (ca != null && cb == null) return -1;
+    if (ca == null && cb != null) return 1;
+    return 0;
+  }
+
+  // Open tickets: newest ticket date first, then created time (earliest first).
+  function compareOpenTickets(a, b) {
+    return String(b.date).localeCompare(String(a.date)) || compareCreated(a, b);
+  }
+
+  // Completed / RTI cards: close time newest first. Tickets with no close time
+  // follow, by ticket date (newest first), keeping their earlier order on ties.
+  function sortClosedTickets(list) {
+    return (list || []).map((ticket, index) => ({ ticket: ticket, index: index })).sort((a, b) => {
+      const ca = instantMs(ticketClosedAt(a.ticket));
+      const cb = instantMs(ticketClosedAt(b.ticket));
+      if (ca != null && cb != null && ca !== cb) return cb - ca;
+      if (ca != null && cb == null) return -1;
+      if (ca == null && cb != null) return 1;
+      return String(b.ticket.date).localeCompare(String(a.ticket.date)) || (a.index - b.index);
+    }).map((item) => item.ticket);
+  }
+
   function payWeekRangeShort(sundayIso) {
     const monday = parseCivilDate(addDays(sundayIso, 1));
     const saturday = parseCivilDate(addDays(sundayIso, 6));
@@ -3562,6 +3639,11 @@
     statusLabel,
     paidWeeks,
     payWeekRangeShort,
+    formatStamp,
+    ticketClosedAt,
+    ticketTimeLine,
+    jobCheckTime,
+    sortClosedTickets,
     currentPayWeekSunday,
     weekHours,
     dayHours,
